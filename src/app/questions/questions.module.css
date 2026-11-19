@@ -1,0 +1,15 @@
+.row { display: grid; justify-items: start; gap: .55rem; overflow-wrap: anywhere; }
+.row > p { white-space: pre-wrap; }
+.source, .scope { color: #57606a; font-size: .875rem; }
+.scope { margin-bottom: .75rem; }
+.selector { display: inline-flex; border: 1px solid #72808b; border-radius: 50px; overflow: hidden; }
+.selector button { min-height: 40px; min-width: 76px; padding: .3rem .8rem; }
+.selector button[aria-pressed="true"] { color: white; background: #243241; }
+.selector button:focus-visible { outline: 3px solid #4781bd; outline-offset: -4px; }
+.withFeedback { padding-bottom: calc(var(--tab-height, 56px) + 7rem); }
+.feedback { position: fixed; bottom: calc(var(--tab-height, 56px) + .5rem); left: 50%; transform: translateX(-50%); width: min(28rem, calc(100% - 2rem)); z-index: 20; gap: .8rem; margin: 0; }
+.feedback button { font-weight: 700; padding: .4rem; text-decoration: underline; white-space: nowrap; }
+.inputWrap { position: relative; }
+.inputWrap textarea { display: block; min-height: 7rem; }
+.suggestion { position: absolute; top: 9px; left: 11px; max-width: calc(100% - 22px); text-align: left; color: #5f6974; font: inherit; line-height: inherit; background: transparent; border: 0; padding: 0; cursor: pointer; }
+.suggestion:focus-visible { outline: 2px solid #3b82d4; }

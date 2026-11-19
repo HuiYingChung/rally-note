@@ -1,412 +1,244 @@
 'use client';
-import { useEffect, useState, useRef, Suspense } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
-import Link from 'next/link';
-import { getAllLessons, saveNote, getLesson } from '@/lib/db';
-import type { Lesson, LessonNote } from '@/lib/types';
-import { now, formatDisplayDate, formatDisplayTime } from '@/lib/clock';
-
-type Step = 'pick-lesson' | 'capture' | 'transcript' | 'summary';
-
-function uid() {
-  return `note-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-}
-
-function NewNoteContent() {
-  const router = useRouter();
-  const searchParams = useSearchParams();
-  const initLessonId = searchParams.get('lessonId') ?? '';
-
-  const [step, setStep] = useState<Step>(initLessonId ? 'capture' : 'pick-lesson');
-  const [lessons, setLessons] = useState<Lesson[]>([]);
-  const [chosenLessonId, setChosenLessonId] = useState(initLessonId);
-  const [chosenLesson, setChosenLesson] = useState<Lesson | null>(null);
-  const [originalText, setOriginalText] = useState('');
-  const [transcript, setTranscript] = useState('');
-  const [practiceTopics, setPracticeTopics] = useState('');
-  const [coachReminders, setCoachReminders] = useState('');
-  const [inlineErrors, setInlineErrors] = useState<string[]>([]);
-  const [saving, setSaving] = useState(false);
-  const [showDiscard, setShowDiscard] = useState(false);
-  const [originalExpanded, setOriginalExpanded] = useState(false);
-  const [summaryLoading, setSummaryLoading] = useState(false);
-  const [summaryError, setSummaryError] = useState('');
-
-  // Voice recording
-  const [recording, setRecording] = useState(false);
-  const [micError, setMicError] = useState('');
-  const [transcribing, setTranscribing] = useState(false);
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const chunksRef = useRef<Blob[]>([]);
-  const streamRef = useRef<MediaStream | null>(null);
-  const [elapsed, setElapsed] = useState(0);
-  const elapsedRef = useRef<ReturnType<typeof setInterval> | null>(null);
-
-  useEffect(() => {
-    getAllLessons().then(ls => {
-      const completed = ls.filter(l => l.status === 'completed').sort((a, b) => `${b.date}T${b.time}`.localeCompare(`${a.date}T${a.time}`));
-      setLessons(completed);
-    });
-  }, []);
-
-  useEffect(() => {
-    if (chosenLessonId) {
-      getLesson(chosenLessonId).then(l => setChosenLesson(l ?? null));
-    }
-  }, [chosenLessonId]);
-
-  // Cleanup audio on unmount
-  useEffect(() => {
-    return () => {
-      stopTracks();
-      if (elapsedRef.current) clearInterval(elapsedRef.current);
-    };
-  }, []);
-
-  function stopTracks() {
-    streamRef.current?.getTracks().forEach(t => t.stop());
-    streamRef.current = null;
-  }
-
-  async function startRecording() {
-    setMicError('');
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      streamRef.current = stream;
-      chunksRef.current = [];
-      const mr = new MediaRecorder(stream);
-      mediaRecorderRef.current = mr;
-      mr.ondataavailable = e => { if (e.data.size > 0) chunksRef.current.push(e.data); };
-      mr.start();
-      setRecording(true);
-      setElapsed(0);
-      elapsedRef.current = setInterval(() => setElapsed(s => s + 1), 1000);
-    } catch {
-      setMicError('Microphone access denied. You can type your notes instead.');
-    }
-  }
-
-  async function stopAndTranscribe() {
-    if (!mediaRecorderRef.current) return;
-    setRecording(false);
-    if (elapsedRef.current) clearInterval(elapsedRef.current);
-
-    await new Promise<void>(resolve => {
-      mediaRecorderRef.current!.onstop = () => resolve();
-      mediaRecorderRef.current!.stop();
-    });
-    stopTracks();
-
-    setTranscribing(true);
-    try {
-      const blob = new Blob(chunksRef.current, { type: 'audio/webm' });
-      const formData = new FormData();
-      formData.append('audio', blob, 'recording.webm');
-      const res = await fetch('/api/voice/transcribe', { method: 'POST', body: formData });
-      const data = await res.json();
-      if (data.transcript) {
-        setTranscript(data.transcript);
-        setStep('transcript');
-      } else {
-        setMicError('No speech recognized. Please type your notes or try again.');
-      }
-    } catch {
-      setMicError('Transcription failed. Please type your notes instead.');
-    } finally {
-      setTranscribing(false);
-    }
-  }
-
-  function cancelRecording() {
-    if (mediaRecorderRef.current && recording) {
-      mediaRecorderRef.current.stop();
-      setRecording(false);
-      if (elapsedRef.current) clearInterval(elapsedRef.current);
-    }
-    stopTracks();
-    // If we have a previous transcript, go back to transcript step
-    if (transcript) {
-      setStep('transcript');
-    }
-    // Otherwise stay on capture
-  }
-
-  async function generateSummary() {
-    const textToSummarize = transcript || originalText;
-    if (!textToSummarize.trim()) {
-      setSummaryError('Enter lesson notes or record your voice.');
-      return;
-    }
-    setSummaryError('');
-    setSummaryLoading(true);
-    try {
-      const res = await fetch('/api/notes/summarize', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: textToSummarize }),
-      });
-      const data = await res.json();
-      if (data.practiceTopics && data.coachReminders) {
-        setPracticeTopics(Array.isArray(data.practiceTopics) ? data.practiceTopics.join(', ') : data.practiceTopics);
-        setCoachReminders(Array.isArray(data.coachReminders) ? data.coachReminders.join('\n') : data.coachReminders);
-        setStep('summary');
-      } else {
-        setSummaryError('Could not generate summary. You can save without it.');
-      }
-    } catch {
-      setSummaryError('Network error. You can save without AI summary.');
-    } finally {
-      setSummaryLoading(false);
-    }
-  }
-
-  function validateForSave(): string[] {
-    const errs: string[] = [];
-    if (!chosenLessonId) errs.push('Choose a lesson date and time.');
-    const text = transcript || originalText;
-    if (!text.trim()) errs.push('Enter lesson notes or record your voice.');
-    return errs;
-  }
-
-  async function handleSave() {
-    const errs = validateForSave();
-    if (errs.length > 0) { setInlineErrors(errs); return; }
-    if (saving) return;
-    setSaving(true);
-    const ts = now().getTime();
-    const note: LessonNote = {
-      id: uid(),
-      lessonId: chosenLessonId,
-      kind: 'regular',
-      originalText: transcript || originalText,
-      acceptedTranscript: transcript || undefined,
-      practiceTopics,
-      coachReminders,
-      topicIds: [],
-      createdAt: ts,
-      updatedAt: ts,
-    };
-    await saveNote(note);
-    router.push(`/notes/${note.id}`);
-  }
-
-  function isDirty() {
-    return !!(originalText.trim() || transcript.trim() || practiceTopics.trim() || coachReminders.trim());
-  }
-
-  function handleCancel() {
-    if (isDirty()) {
-      setShowDiscard(true);
-    } else {
-      router.push('/notes');
-    }
-  }
-
-  // Group completed lessons by date
-  const lessonsByDate = lessons.reduce((acc, l) => {
-    if (!acc[l.date]) acc[l.date] = [];
-    acc[l.date].push(l);
-    return acc;
-  }, {} as Record<string, Lesson[]>);
-
-  if (showDiscard) {
-    return (
-      <div className="page-content">
-        <h1 className="page-title">Discard this note?</h1>
-        <p style={{ color: '#57606a', marginBottom: 20 }}>Your unsaved notes will be lost.</p>
-        <button className="btn-primary" onClick={() => setShowDiscard(false)}>Keep editing</button>
-        <button className="btn-danger" onClick={() => router.push('/notes')}>Discard note</button>
-      </div>
-    );
-  }
-
-  return (
-    <div className="page-content">
-      <button className="back-link" onClick={handleCancel} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}>
-        ← Cancel
-      </button>
-      <h1 className="page-title">Create Lesson Note</h1>
-
-      {/* Step: Pick lesson */}
-      {step === 'pick-lesson' && (
-        <div>
-          <div className="form-group">
-            <label htmlFor="lessonPick">Choose a lesson</label>
-            <select
-              id="lessonPick"
-              value={chosenLessonId}
-              onChange={e => { setChosenLessonId(e.target.value); if (e.target.value) setStep('capture'); }}
-            >
-              <option value="">Select a completed lesson…</option>
-              {Object.entries(lessonsByDate)
-                .sort(([a], [b]) => b.localeCompare(a))
-                .map(([date, dayLessons]) =>
-                  dayLessons.length === 1 ? (
-                    <option key={dayLessons[0].id} value={dayLessons[0].id}>
-                      {formatDisplayDate(date)} · {formatDisplayTime(dayLessons[0].time)} — {dayLessons[0].coach}
-                    </option>
-                  ) : (
-                    dayLessons.map(l => (
-                      <option key={l.id} value={l.id}>
-                        {formatDisplayDate(date)} · {formatDisplayTime(l.time)} — {l.coach} @ {l.location}
-                      </option>
-                    ))
-                  )
-                )
-              }
-            </select>
-          </div>
-          {lessons.length === 0 && (
-            <p style={{ color: '#57606a', fontSize: 14 }}>No completed lessons found.</p>
-          )}
-        </div>
-      )}
-
-      {/* Step: Capture */}
-      {(step === 'capture' || step === 'transcript') && (
-        <div>
-          {chosenLesson && (
-            <div className="card" style={{ marginBottom: 12 }}>
-              <p style={{ fontSize: 13, fontWeight: 600 }}>
-                {formatDisplayDate(chosenLesson.date)} · {formatDisplayTime(chosenLesson.time)}
-              </p>
-              <p style={{ fontSize: 13, color: '#57606a' }}>{chosenLesson.coach} · {chosenLesson.location}</p>
-              <button className="btn-link" onClick={() => { setChosenLessonId(''); setStep('pick-lesson'); }}>
-                Change lesson
-              </button>
-            </div>
-          )}
-
-          {step === 'capture' && (
-            <div>
-              <div className="form-group">
-                <label htmlFor="originalText">What did you practice?</label>
-                <textarea
-                  id="originalText"
-                  value={originalText}
-                  onChange={e => setOriginalText(e.target.value)}
-                  rows={4}
-                  placeholder=""
-                />
-              </div>
-              <div className="form-group">
-                <label htmlFor="coachText">What did your coach say?</label>
-                <textarea
-                  id="coachText"
-                  value={coachReminders}
-                  onChange={e => setCoachReminders(e.target.value)}
-                  rows={3}
-                  placeholder=""
-                />
-              </div>
-
-              {micError && <p className="field-error" role="alert">{micError}</p>}
-              {inlineErrors.map((e, i) => <p key={i} className="field-error" role="alert">{e}</p>)}
-
-              {!recording ? (
-                <button className="btn-secondary" onClick={startRecording}>Record voice</button>
-              ) : (
-                <div className="card" style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                  <span style={{ color: '#cf222e', fontWeight: 600 }}>⏺ {elapsed}s</span>
-                  <button className="btn-primary" style={{ flex: 1 }} onClick={stopAndTranscribe} disabled={transcribing}>
-                    {transcribing ? 'Transcribing…' : 'Stop and transcribe'}
-                  </button>
-                  <button className="btn-secondary" style={{ width: 'auto', padding: '8px 12px' }} onClick={cancelRecording}>
-                    Cancel
-                  </button>
-                </div>
-              )}
-
-              {summaryError && <p className="field-error" role="alert">{summaryError}</p>}
-              <button className="btn-secondary" onClick={generateSummary} disabled={summaryLoading}>
-                {summaryLoading ? 'Generating…' : 'Generate AI summary'}
-              </button>
-              <button className="btn-primary" onClick={handleSave} disabled={saving}>
-                {saving ? 'Saving…' : 'Save without AI summary'}
-              </button>
-            </div>
-          )}
-
-          {step === 'transcript' && (
-            <div>
-              <div className="form-group">
-                <label htmlFor="transcript">Review / Edit Transcript</label>
-                <textarea
-                  id="transcript"
-                  value={transcript}
-                  onChange={e => setTranscript(e.target.value)}
-                  rows={6}
-                />
-                {!transcript.trim() && <p className="field-error">Enter a transcript or re-record.</p>}
-              </div>
-              <button className="btn-secondary" onClick={() => { setTranscript(''); setStep('capture'); }}>
-                Re-record
-              </button>
-              {summaryError && <p className="field-error" role="alert">{summaryError}</p>}
-              <button className="btn-secondary" onClick={generateSummary} disabled={summaryLoading}>
-                {summaryLoading ? 'Generating…' : 'Generate AI summary'}
-              </button>
-              <button className="btn-primary" onClick={handleSave} disabled={saving}>
-                {saving ? 'Saving…' : 'Save without AI summary'}
-              </button>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Step: Summary review */}
-      {step === 'summary' && (
-        <div>
-          {chosenLesson && (
-            <div className="card" style={{ marginBottom: 12 }}>
-              <p style={{ fontSize: 13, fontWeight: 600 }}>
-                {formatDisplayDate(chosenLesson.date)} · {formatDisplayTime(chosenLesson.time)}
-              </p>
-            </div>
-          )}
-
-          {/* Original notes disclosure */}
-          <div style={{ border: '1px solid #e5e7eb', borderRadius: 8, marginBottom: 12 }}>
-            <button
-              onClick={() => setOriginalExpanded(e => !e)}
-              style={{ width: '100%', textAlign: 'left', padding: '10px 12px', background: 'none', border: 'none', cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 14 }}
-              aria-expanded={originalExpanded}
-            >
-              <span style={{ fontWeight: 600 }}>Original notes</span>
-              <span aria-hidden="true">{originalExpanded ? '▲' : '▼'}</span>
-            </button>
-            {originalExpanded && (
-              <div style={{ padding: '0 12px 12px', borderTop: '1px solid #e5e7eb' }}>
-                <p style={{ fontSize: 14, color: '#57606a', marginTop: 8 }}>{transcript || originalText || '(empty)'}</p>
-              </div>
-            )}
-          </div>
-
-          <div className="form-group">
-            <label htmlFor="practiceTopics">Practice topics</label>
-            <textarea id="practiceTopics" value={practiceTopics} onChange={e => setPracticeTopics(e.target.value)} rows={3} />
-          </div>
-          <div className="form-group">
-            <label htmlFor="coachRemindersSum">Coach reminders</label>
-            <textarea id="coachRemindersSum" value={coachReminders} onChange={e => setCoachReminders(e.target.value)} rows={3} />
-          </div>
-
-          {inlineErrors.map((e, i) => <p key={i} className="field-error" role="alert">{e}</p>)}
-
-          <button className="btn-primary" onClick={handleSave} disabled={saving}>
-            {saving ? 'Saving…' : 'Save note'}
-          </button>
-          <button className="btn-secondary" onClick={handleCancel}>Cancel note</button>
-        </div>
-      )}
-    </div>
-  );
-}
+import { useEffect, useRef, useState } from 'react';
+import DatePicker from '@/components/DatePicker';
+import CaptureRecording from '@/components/CaptureRecording';
+import { useNoteCaptureDraft } from '@/components/useNoteCaptureDraft';
+import { getAllLessons, getLesson } from '@/lib/db';
+import { formatDisplayDate, formatDisplayTime } from '@/lib/clock';
+import { withReturn } from '@/lib/navigation';
+import { MAX_NOTE_CHARS } from '@/lib/captureLimits';
+import { canCapture, captureErrors, captureOriginal, readSummary, type CaptureDraft } from '@/lib/noteCapture';
+import { CaptureLessonChanged, commitCapturedNote } from '@/lib/captureStorage';
+import type { Lesson } from '@/lib/types';
 
 export default function NewNotePage() {
-  return (
-    <Suspense fallback={<div className="page-content"><p>Loading…</p></div>}>
-      <NewNoteContent />
-    </Suspense>
-  );
+  const [lessons, setLessons] = useState<Lesson[]>([]);
+  const [lessonError, setLessonError] = useState('');
+  const [lessonsReady, setLessonsReady] = useState(false);
+  const [reload, setReload] = useState(0);
+  const [recording, setRecording] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [errors, setErrors] = useState<string[]>([]);
+  const [summaryPending, setSummaryPending] = useState(false);
+  const [summaryError, setSummaryError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [discardTarget, setDiscardTarget] = useState('');
+  const [discardError, setDiscardError] = useState('');
+  const lock = useRef(false);
+  const summaryRequest = useRef<AbortController | null>(null);
+  const voiceAttempt = useRef(0);
+  const capture = useNoteCaptureDraft(requestExit);
+  const { draft } = capture;
+
+  useEffect(() => {
+    let live = true;
+    setLessonsReady(false);
+    setLessonError('');
+    getAllLessons().then(all => {
+      if (!live) return;
+      setLessons(all.filter(canCapture).sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time)));
+      setLessonsReady(true);
+    }).catch(() => { if (live) setLessonError('Your lessons could not be loaded. Retry to choose a lesson.'); });
+    return () => { live = false; };
+  }, [reload]);
+
+  useEffect(() => () => { voiceAttempt.current++; summaryRequest.current?.abort(); }, []);
+
+  useEffect(() => {
+    if (!lessonsReady || !draft?.selectedDay || draft.chosenLessonId) return;
+    const choices = lessons.filter(lesson => lesson.date === draft.selectedDay);
+    if (choices.length === 1) capture.update({ chosenLessonId: choices[0].id }, false);
+  }, [lessonsReady, lessons, draft?.selectedDay, draft?.chosenLessonId, capture.update]);
+
+  function invalidateRequests() {
+    voiceAttempt.current++;
+    summaryRequest.current?.abort();
+    summaryRequest.current = null;
+    setSummaryPending(false);
+  }
+
+  function change(patch: Partial<CaptureDraft>) {
+    if (lock.current) return;
+    invalidateRequests();
+    setSummaryError('');
+    setErrors([]);
+    capture.update(patch);
+  }
+
+  function requestExit(target?: string) {
+    const current = capture.data.current;
+    if (!current || lock.current) return;
+    invalidateRequests();
+    if (discardTarget) { setDiscardTarget(''); return; }
+    if (recording) { setRecording(false); return; }
+    const destination = target || current.entryContext;
+    if (current.dirty) { setDiscardError(''); setDiscardTarget(destination); }
+    else capture.leave(destination);
+  }
+
+  async function discard() {
+    if (!discardTarget || lock.current) return;
+    lock.current = true;
+    setSaving(true);
+    try { await capture.discard(discardTarget); }
+    catch { setDiscardError('Your draft could not be discarded. Retry or keep editing.'); lock.current = false; setSaving(false); }
+  }
+
+  function validate(current: CaptureDraft, recordOnly = false) {
+    const issues = captureErrors(current, lessons.find(l => l.id === current.chosenLessonId), recordOnly);
+    setErrors(issues);
+    return issues.length === 0;
+  }
+
+  async function record() {
+    const current = capture.data.current;
+    if (!current || lock.current || !validate(current, true)) return;
+    invalidateRequests();
+    const attempt = voiceAttempt.current;
+    try {
+      const lesson = await getLesson(current.chosenLessonId!);
+      if (attempt !== voiceAttempt.current) return;
+      if (!canCapture(lesson)) { setErrors(['Choose a lesson date and time.']); setReload(n => n + 1); return; }
+      setSummaryError('');
+      setRecording(true);
+    } catch { if (attempt === voiceAttempt.current) setErrors(['Your lesson could not be checked. Retry recording.']); }
+  }
+
+  async function summarize() {
+    const current = capture.data.current;
+    if (!current || lock.current || !validate(current)) return;
+    const text = captureOriginal(current);
+    if (text.length > MAX_NOTE_CHARS) {
+      setSummaryError('This note is too long to summarize. Shorten it or save without AI summary.');
+      return;
+    }
+    invalidateRequests();
+    const controller = new AbortController();
+    summaryRequest.current = controller;
+    setSummaryError('');
+    setSummaryPending(true);
+    const timeout = window.setTimeout(() => controller.abort(), 30000);
+    try {
+      const lesson = await getLesson(current.chosenLessonId!);
+      if (summaryRequest.current !== controller) return;
+      if (!canCapture(lesson)) { setErrors(['Choose a lesson date and time.']); setReload(n => n + 1); return; }
+      const response = await fetch('/api/notes/summarize', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
+        body: JSON.stringify({ text })
+      });
+      if (!response.ok) throw new Error('Summary unavailable');
+      const result = readSummary(await response.json());
+      if (summaryRequest.current !== controller || controller.signal.aborted || capture.data.current !== current) return;
+      capture.update({ ...result, step: 'summary' });
+      setExpanded(false);
+    } catch {
+      if (summaryRequest.current === controller) setSummaryError(controller.signal.aborted ?
+        'The summary timed out. Retry or save without AI summary.' : 'Could not generate a summary. Retry or save without AI summary.');
+    } finally {
+      clearTimeout(timeout);
+      if (summaryRequest.current === controller) { summaryRequest.current = null; setSummaryPending(false); }
+    }
+  }
+
+  async function save() {
+    const current = capture.data.current;
+    if (!current || lock.current || !validate(current)) return;
+    invalidateRequests();
+    lock.current = true;
+    setSaving(true);
+    try {
+      await capture.writes.current;
+      const id = await commitCapturedNote(current, current.step === 'summary');
+      capture.leave(withReturn('/notes/' + encodeURIComponent(id), current.entryContext));
+    } catch (err) {
+      if (err instanceof CaptureLessonChanged) {
+        setErrors(['Choose a lesson date and time.']);
+        setReload(n => n + 1);
+      } else setErrors(['Your note could not be saved on this device. Your draft is still open. Retry saving.']);
+      lock.current = false;
+      setSaving(false);
+    }
+  }
+
+  if (!draft) return <main className="page-content"><p role="status">Loading…</p></main>;
+  const chosen = lessons.find(l => l.id === draft.chosenLessonId);
+  const day = draft.selectedDay || chosen?.date || '';
+  const dayLessons = lessons.filter(l => l.date === day);
+  const label = chosen ? formatDisplayDate(chosen.date) + ' · ' + formatDisplayTime(chosen.time) : '';
+  const missingLesson = lessonsReady && !!draft.chosenLessonId && !chosen;
+  const fieldsDisabled = saving;
+
+  if (discardTarget) return <main className="page-content">
+    <h1 className="page-title">Discard this note?</h1>
+    <p>Your unsaved note and summary will be removed.</p>
+    {discardError && <p className="field-error" role="alert">{discardError}</p>}
+    <button type="button" className="btn-secondary" disabled={saving} onClick={() => setDiscardTarget('')}>Keep editing</button>
+    <button type="button" className="btn-danger" disabled={saving} onClick={discard}>Discard note</button>
+  </main>;
+
+  if (recording) return <main className="page-content"><CaptureRecording lessonLabel={label}
+    onCancel={() => setRecording(false)} onTranscript={(text, fixture) => {
+      change({ acceptedTranscript: text, transcriptionFixture: fixture, step: 'transcript' });
+      setRecording(false);
+    }} /></main>;
+
+  return <main className="page-content">
+    <h1 className="page-title">{draft.step === 'summary' ? 'Review / Edit AI Summary' :
+      draft.step === 'transcript' ? 'Review / Edit Transcript' : 'Create Lesson Note'}</h1>
+
+    {(draft.step === 'capture' || !chosen) ? <div className="form-group">
+      <DatePicker id="capture-lesson-date" label="Choose a lesson" value={day} placeholder="Choose a lesson"
+        markedDates={lessons.map(l => l.date)} markerLabel="Completed lesson" disabled={fieldsDisabled || !lessonsReady}
+        onChange={date => {
+          const options = lessons.filter(l => l.date === date);
+          change({ selectedDay: date, chosenLessonId: options.length === 1 ? options[0].id : '' });
+        }} />
+      {day && lessonsReady && !dayLessons.length && <p role="status">{formatDisplayDate(day)} · No completed lessons.</p>}
+      {dayLessons.length > 1 && <fieldset><legend>Choose a time</legend>
+        {dayLessons.map(l => <label key={l.id}><input type="radio" name="capture-lesson" value={l.id}
+          checked={draft.chosenLessonId === l.id} disabled={fieldsDisabled} onChange={() => change({ chosenLessonId: l.id })} />
+          {' ' + formatDisplayTime(l.time) + ' · ' + l.coach + ' · ' + l.location}</label>)}
+      </fieldset>}
+      {chosen && dayLessons.length <= 1 && <p>{label} · {chosen.coach} · {chosen.location}</p>}
+    </div> : <p>{label}</p>}
+
+    {lessonError && <div role="alert"><p className="field-error">{lessonError}</p>
+      <button className="btn-link" type="button" onClick={() => setReload(v => v + 1)}>Retry loading lessons</button></div>}
+    {capture.warning && <p role="status">{capture.warning}</p>}
+    {[...new Set(missingLesson ? ['Choose a lesson date and time.', ...errors] : errors)].map(message =>
+      <p key={message} className="field-error" role="alert">{message}</p>)}
+
+    {draft.step === 'capture' && <div className="form-group"><label htmlFor="capture-text">Lesson notes</label>
+      <p id="capture-prompts">What did you practice?<br />What did your coach say?</p>
+      <textarea id="capture-text" aria-describedby="capture-prompts" rows={6} value={draft.originalText}
+        disabled={fieldsDisabled} onChange={e => change({ originalText: e.target.value })} />
+    </div>}
+    {draft.step === 'transcript' && <div className="form-group"><label htmlFor="capture-transcript">Transcript</label>
+      {draft.transcriptionFixture && <p role="status">Development transcription fixture</p>}
+      <textarea id="capture-transcript" rows={6} disabled={fieldsDisabled} value={draft.acceptedTranscript || ''}
+        onChange={e => change({ acceptedTranscript: e.target.value })} />
+    </div>}
+    {draft.step === 'summary' ? <>
+      <button type="button" className="btn-link" aria-expanded={expanded} aria-controls="capture-original"
+        onClick={() => setExpanded(!expanded)}>Original notes <span aria-hidden="true">{expanded ? '▴' : '▾'}</span></button>
+      {expanded && <p id="capture-original" style={{whiteSpace:'pre-wrap'}}>{captureOriginal(draft)}</p>}
+      {errors.includes('Add lesson notes before saving.') && <button type="button" className="btn-link" onClick={() => change({ step: 'capture' })}>Edit lesson notes</button>}
+      <div className="form-group"><label htmlFor="capture-topics">Practice topics</label>
+        <textarea id="capture-topics" rows={3} value={draft.editedPracticeTopics} disabled={fieldsDisabled}
+          onChange={e => change({ editedPracticeTopics: e.target.value })} /></div>
+      <div className="form-group"><label htmlFor="capture-reminders">Coach reminders</label>
+        <textarea id="capture-reminders" rows={3} value={draft.editedCoachReminders} disabled={fieldsDisabled}
+          onChange={e => change({ editedCoachReminders: e.target.value })} /></div>
+      <button type="button" className="btn-primary" onClick={save} disabled={saving || !lessonsReady}>{saving ? 'Saving…' : 'Save note'}</button>
+    </> : <>
+      <button type="button" className="btn-secondary" onClick={record} disabled={saving || !lessonsReady}>
+        {draft.step === 'transcript' ? 'Re-record' : 'Record voice'}</button>
+      {summaryError && <p className="field-error" role="alert">{summaryError}</p>}
+      <button type="button" className="btn-secondary" disabled={summaryPending || saving || !lessonsReady} onClick={summarize}>
+        {summaryPending ? 'Generating…' : 'Generate AI summary'}</button>
+      <button type="button" className="btn-primary" disabled={saving || !lessonsReady} onClick={save}>
+        {saving ? 'Saving…' : 'Save without AI summary'}</button>
+    </>}
+    <button type="button" className="btn-secondary" onClick={() => requestExit()} disabled={saving}>Cancel note</button>
+  </main>;
 }

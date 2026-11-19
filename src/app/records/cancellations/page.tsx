@@ -1,56 +1,48 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { getAllCancellations, getLesson } from '@/lib/db';
-import type { Cancellation, Lesson } from '@/lib/types';
+import { useSearchParams } from 'next/navigation';
+import { getAllCancellations, getAllLessons, getAllNotes } from '@/lib/db';
+import type { Cancellation } from '@/lib/types';
 import { formatDisplayDate, formatDisplayTime } from '@/lib/clock';
+import { safeReturn, withReturn } from '@/lib/navigation';
+import { returnLabel } from '@/lib/navigation-label';
+
+function History() {
+  const params = useSearchParams();
+  const back = safeReturn(params.get('from'), '/records');
+  const path = withReturn('/records/cancellations', back);
+  const [events, setEvents] = useState<Array<{ event: Cancellation; hasLesson: boolean; noteId?: string }>>();
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    let active = true;
+    Promise.all([getAllCancellations(), getAllLessons(), getAllNotes()]).then(([history, lessons, notes]) => {
+      if (!active) return;
+      const lessonIds = new Set(lessons.map(l => l.id));
+      const surviving = new Map(notes.map(n => [n.id, n]));
+      setEvents(history.sort((a,b) => b.cancelledAt - a.cancelledAt).map(event => {
+        const linked = event.archiveNoteId ? surviving.get(event.archiveNoteId) : undefined;
+        return {event, hasLesson: lessonIds.has(event.lessonId),
+          noteId: linked?.kind === 'cancelled' && linked.lessonId === event.lessonId ? linked.id : undefined};
+      }));
+    }).catch(() => { if (active) setError(true); });
+    return () => { active = false; };
+  }, []);
+  return <div className="page-content">
+    <Link href={back} className="back-link">{returnLabel(back)}</Link>
+    <h1 className="page-title">Cancellation History</h1>
+    {error ? <p className="field-error" role="alert">Cancellation history could not be loaded. Reload to try again.</p> :
+      !events ? <p>Loading…</p> : !events.length ? <p className="empty-state">No cancellations recorded.</p> :
+      events.map(({event, hasLesson, noteId}) => <article key={event.id} className="card">
+        <p><strong>{formatDisplayDate(event.sessionDate)} · {formatDisplayTime(event.sessionTime)}</strong></p>
+        <p>Cancelled on {new Date(event.cancelledAt).toLocaleDateString('en-US', {month:'short', day:'numeric', year:'numeric'})}</p>
+        {event.reason && <p>{event.reason}</p>}
+        {hasLesson && <p><Link className="btn-link" href={withReturn('/lessons/' + encodeURIComponent(event.lessonId), path)}>View lesson record</Link></p>}
+        {noteId && <p><Link className="btn-link" href={withReturn('/notes/' + encodeURIComponent(noteId), path)}>View cancellation note</Link></p>}
+      </article>)}
+  </div>;
+}
 
 export default function CancellationHistoryPage() {
-  const [items, setItems] = useState<Array<{ c: Cancellation; lesson: Lesson | undefined }>>([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    getAllCancellations().then(async (cs) => {
-      const withLessons = await Promise.all(
-        cs.map(async c => ({ c, lesson: await getLesson(c.lessonId) }))
-      );
-      setItems(withLessons.sort((a, b) => b.c.cancelledAt - a.c.cancelledAt));
-      setLoading(false);
-    });
-  }, []);
-
-  return (
-    <div className="page-content">
-      <Link href="/records" className="back-link">← Back to Lesson Records</Link>
-      <h1 className="page-title">Cancellation History</h1>
-
-      {loading ? (
-        <p>Loading…</p>
-      ) : items.length === 0 ? (
-        <p className="empty-state">No cancellations recorded.</p>
-      ) : (
-        items.map(({ c, lesson }) => (
-          <div key={c.id} className="card">
-            <p style={{ fontWeight: 600, marginBottom: 2 }}>
-              {formatDisplayDate(c.sessionDate)} · {formatDisplayTime(c.sessionTime)}
-            </p>
-            <p style={{ color: '#57606a', fontSize: 13 }}>
-              Cancelled: {new Date(c.cancelledAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
-            </p>
-            {c.reason && <p style={{ fontSize: 13 }}>Reason: {c.reason}</p>}
-            {lesson && (
-              <Link href={`/lessons/${lesson.id}`} className="btn-link" style={{ display: 'inline-block', marginTop: 4 }}>
-                View lesson record
-              </Link>
-            )}
-            {c.archiveNoteId && (
-              <Link href={`/notes/${c.archiveNoteId}`} className="btn-link" style={{ display: 'inline-block', marginTop: 4, marginLeft: 12 }}>
-                View cancellation note
-              </Link>
-            )}
-          </div>
-        ))
-      )}
-    </div>
-  );
+  return <Suspense fallback={<p className="page-content">Loading…</p>}><History /></Suspense>;
 }

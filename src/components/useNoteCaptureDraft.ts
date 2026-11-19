@@ -1,0 +1,122 @@
+'use client';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { deleteWorkingState, getWorkingState, saveWorkingState } from '@/lib/db';
+import { captureOrigin, newCaptureDraft, type CaptureDraft } from '@/lib/noteCapture';
+import { safeReturn } from '@/lib/navigation';
+
+type BackHandler = (target?: string) => void;
+
+export function useNoteCaptureDraft(onBack: BackHandler) {
+  const router = useRouter();
+  const [draft, setDraft] = useState<CaptureDraft | null>(null);
+  const [warning, setWarning] = useState('');
+  const data = useRef<CaptureDraft | null>(null);
+  const writes = useRef<Promise<void>>(Promise.resolve());
+  const back = useRef(onBack);
+  back.current = onBack;
+  const leaving = useRef(false);
+  const destination = useRef('');
+  const navigate = useRef(router);
+  navigate.current = router;
+
+  useEffect(() => {
+    let active = true;
+    let draftId = '';
+    const url = new URL(window.location.href);
+    const key = url.searchParams.get('draft');
+    const remember = (mark: 'base' | 'guard') => {
+      const state = { ...history.state, captureKey: draftId, captureMark: mark };
+      if (mark === 'guard') history.pushState(state, '', url);
+      else history.replaceState(state, '', url);
+    };
+    async function load() {
+      let restored: CaptureDraft | null = null;
+      if (key && /^capture-[a-zA-Z0-9-]{8,80}$/.test(key)) {
+        try { restored = JSON.parse(sessionStorage.getItem(key) || 'null'); } catch { /* IndexedDB is the fallback. */ }
+        if (!restored) {
+          try { restored = await getWorkingState(key) as CaptureDraft | null; }
+          catch { if (active) setWarning('Local draft storage is unavailable. Keep this page open while editing.'); }
+        }
+        if (restored?.id !== key || typeof restored.originalText !== 'string') restored = null;
+      }
+      if (!active) return;
+      const lessonId = url.searchParams.get('lessonId') || '';
+      const from = url.searchParams.get('from');
+      const fallback = captureOrigin(from, lessonId, url.searchParams.get('date'));
+      draftId = restored?.id || 'capture-' + (window.crypto.randomUUID?.() ?? (Date.now().toString(36) + '-' + Math.random().toString(36).slice(2)));
+      const initial = restored || newCaptureDraft(draftId, lessonId, safeReturn(from, fallback));
+      const entryDay = url.searchParams.get('date');
+      if (!restored && entryDay && /^\d{4}-\d{2}-\d{2}$/.test(entryDay)) initial.selectedDay = entryDay;
+      initial.entryContext = safeReturn(initial.entryContext, '/notes');
+      if (initial.step === 'pick-lesson') initial.step = 'capture';
+      data.current = initial;
+      url.searchParams.set('draft', draftId);
+      if (history.state?.captureKey !== draftId || history.state?.captureMark !== 'guard') {
+        remember('base');
+        remember('guard');
+      }
+      setDraft(initial);
+    }
+    function pop(event: PopStateEvent) {
+      if (!draftId || event.state?.captureKey !== draftId || event.state.captureMark !== 'base') return;
+      event.stopImmediatePropagation();
+      if (destination.current) { navigate.current.replace(destination.current); return; }
+      remember('guard');
+      back.current();
+    }
+    function links(event: MouseEvent) {
+      if (!data.current || leaving.current || event.defaultPrevented || event.button || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+      const anchor = event.target instanceof Element ? event.target.closest('a[href]') : null;
+      if (!(anchor instanceof HTMLAnchorElement) || anchor.target === '_blank' || anchor.hasAttribute('download')) return;
+      const target = new URL(anchor.href);
+      if (target.origin !== location.origin || target.href === location.href) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      back.current(target.pathname + target.search + target.hash);
+    }
+    function unload(event: BeforeUnloadEvent) {
+      if (data.current?.dirty && !leaving.current) { event.preventDefault(); event.returnValue = ''; }
+    }
+    window.addEventListener('popstate', pop, true);
+    document.addEventListener('click', links, true);
+    window.addEventListener('beforeunload', unload);
+    void load();
+    return () => {
+      active = false;
+      window.removeEventListener('popstate', pop, true);
+      document.removeEventListener('click', links, true);
+      window.removeEventListener('beforeunload', unload);
+    };
+  }, []);
+
+  const update = useCallback((patch: Partial<CaptureDraft>, dirty = true) => {
+    if (!data.current || leaving.current) return;
+    const next = { ...data.current, ...patch, dirty: data.current.dirty || dirty };
+    data.current = next;
+    setDraft(next);
+    if (!next.dirty) return;
+    try { sessionStorage.setItem(next.id, JSON.stringify(next)); } catch { /* Durable autosave is attempted below. */ }
+    writes.current = writes.current.then(() => saveWorkingState(next)).catch(() => {
+      setWarning('Your draft could not be backed up locally. Keep this page open and retry saving.');
+    });
+  }, []);
+
+  const leave = useCallback((target: string) => {
+    leaving.current = true;
+    destination.current = target;
+    if (data.current) { try { sessionStorage.removeItem(data.current.id); } catch { /* No session copy. */ } }
+    if (history.state?.captureKey === data.current?.id && history.state?.captureMark === 'guard') history.back();
+    else navigate.current.replace(target);
+  }, []);
+
+  const discard = useCallback(async (target: string) => {
+    const current = data.current;
+    if (!current || leaving.current) return;
+    await writes.current;
+    if (current.dirty) await deleteWorkingState(current.id);
+    leave(target);
+  }, [leave]);
+
+  return { draft, data, update, writes, discard, leave, warning };
+}

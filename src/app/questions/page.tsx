@@ -1,154 +1,121 @@
 'use client';
-import { useEffect, useState, Suspense } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { getAllQuestions, updateQuestionStatus, setQuestionVisibility } from '@/lib/db';
-import type { CoachQuestion, QuestionStatus } from '@/lib/types';
+import { changeQuestion, listQuestionsForNote, undoQuestionChange, type QuestionUndo } from '@/lib/question-store';
+import { formatDisplayDate, formatDisplayTime } from '@/lib/clock';
+import { safeReturn, withReturn } from '@/lib/navigation';
+import type { QuestionStatus } from '@/lib/types';
+import styles from './questions.module.css';
 
-interface UndoBanner {
-  message: string;
-  questionId: string;
-  prevStatus: QuestionStatus;
-  prevVisible: boolean;
+type QuestionRow = Awaited<ReturnType<typeof listQuestionsForNote>>[number];
+const undoKey = 'rally-note:question-list:undo';
+
+function storeUndo(undo: QuestionUndo | null) {
+  try {
+    if (undo) sessionStorage.setItem(undoKey, JSON.stringify(undo));
+    else sessionStorage.removeItem(undoKey);
+  } catch { /* The current page still supports Undo without browser storage. */ }
 }
 
 function QuestionsContent() {
-  const searchParams = useSearchParams();
-  const sourceNoteFilter = searchParams.get('sourceNoteId') ?? '';
-  const [questions, setQuestions] = useState<CoachQuestion[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [undo, setUndo] = useState<UndoBanner | null>(null);
+  const params = useSearchParams();
+  const scope = params.get('sourceNoteId') || undefined;
+  const from = safeReturn(params.get('from'), scope ? '/notes/' + encodeURIComponent(scope) : '/questions');
+  const current = '/questions' + (params.size ? '?' + params.toString() : '');
+  const [rows, setRows] = useState<QuestionRow[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState('');
+  const [undo, setUndo] = useState<QuestionUndo | null>(null);
+  const [busy, setBusy] = useState(false);
+  const locked = useRef(false);
+  const request = useRef(0);
 
-  async function reload() {
-    const qs = await getAllQuestions();
-    setQuestions(qs.sort((a, b) => a.createdAt - b.createdAt));
-  }
+  const reload = useCallback(async () => {
+    const version = ++request.current;
+    try {
+      const data = await listQuestionsForNote(scope);
+      if (version === request.current) { setRows(data); setLoaded(true); }
+    } catch {
+      if (version === request.current) setError('Could not load your questions. Please try again.');
+    }
+  }, [scope]);
 
-  useEffect(() => { reload().then(() => setLoading(false)); }, []);
+  useEffect(() => {
+    setLoaded(false);
+    void reload();
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(undoKey) || 'null');
+      if (saved?.questionId && saved.revision && typeof saved.message === 'string' &&
+          (saved.field === 'status' || saved.field === 'visibility')) setUndo(saved);
+    } catch { /* A missing or expired notice can be ignored. */ }
+    const refresh = () => { void reload(); };
+    window.addEventListener('focus', refresh);
+    window.addEventListener('rally-note-questions', refresh);
+    const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('rally-note-questions') : null;
+    if (channel) channel.onmessage = refresh;
+    return () => {
+      ++request.current;
+      window.removeEventListener('focus', refresh);
+      window.removeEventListener('rally-note-questions', refresh);
+      channel?.close();
+    };
+  }, [reload]);
 
-  const visible = questions.filter(q => q.listVisible && (!sourceNoteFilter || q.sourceNoteId === sourceNoteFilter));
-  const open = visible.filter(q => q.status === 'open');
-  const resolved = visible.filter(q => q.status === 'resolved');
-
-  async function toggleStatus(q: CoachQuestion) {
-    const prev = q.status;
-    const next: QuestionStatus = q.status === 'open' ? 'resolved' : 'open';
-    await updateQuestionStatus(q.id, next);
-    await reload();
-    setUndo({
-      message: `Moved to ${next}.`,
-      questionId: q.id,
-      prevStatus: prev,
-      prevVisible: q.listVisible,
-    });
-  }
-
-  async function removeFromList(q: CoachQuestion) {
-    const hasSource = !!q.sourceNoteId;
-    await setQuestionVisibility(q.id, false);
-    await reload();
-    const msg = hasSource
-      ? `Removed from list. Kept as ${q.status} in lesson notes.`
-      : 'Removed from list.';
-    setUndo({
-      message: msg,
-      questionId: q.id,
-      prevStatus: q.status,
-      prevVisible: true,
-    });
-  }
-
-  async function handleUndo() {
-    if (!undo) return;
-    await updateQuestionStatus(undo.questionId, undo.prevStatus);
-    await setQuestionVisibility(undo.questionId, undo.prevVisible);
-    await reload();
-    setUndo(null);
-  }
-
-  function QuestionRow({ q }: { q: CoachQuestion }) {
-    return (
-      <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-        <p style={{ fontSize: 15 }}>{q.wording}</p>
-        {q.sourceNoteId && (
-          <p style={{ fontSize: 12, color: '#57606a' }}>
-            Source: <Link href={`/notes/${q.sourceNoteId}`} className="btn-link">View note</Link>
-          </p>
-        )}
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <button
-            className="btn-secondary"
-            style={{ width: 'auto', padding: '4px 10px', fontSize: 13 }}
-            onClick={() => toggleStatus(q)}
-          >
-            {q.status === 'open' ? 'Mark resolved' : 'Reopen'}
-          </button>
-          <button
-            className="btn-secondary"
-            style={{ width: 'auto', padding: '4px 10px', fontSize: 13 }}
-            onClick={() => removeFromList(q)}
-          >
-            Remove from list
-          </button>
-        </div>
-      </div>
-    );
+  async function act(operation: () => Promise<QuestionUndo | null>) {
+    if (locked.current) return;
+    locked.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      const next = await operation();
+      storeUndo(next);
+      setUndo(next);
+      await reload();
+    } catch { setError('Could not update the question. Please try again.'); }
+    finally { setBusy(false); locked.current = false; }
   }
 
   return (
-    <div className="page-content">
+    <main className={'page-content ' + (undo ? styles.withFeedback : '')}>
+      {scope && <Link className="back-link" href={from}>Back to Lesson Note</Link>}
       <h1 className="page-title">Questions for My Coach</h1>
-
-      {sourceNoteFilter && (
-        <div style={{ marginBottom: 12 }}>
-          <p style={{ fontSize: 13, color: '#57606a' }}>Showing questions from one note.</p>
-          <Link href="/questions" className="btn-link">Show all</Link>
-        </div>
-      )}
-
-      <Link href="/questions/new" className="btn-primary" style={{ display: 'block', textDecoration: 'none', textAlign: 'center', marginBottom: 16 }}>
-        Add a question
-      </Link>
-
-      {undo && (
-        <div className="undo-banner">
-          <span>{undo.message}</span>
-          <button
-            onClick={handleUndo}
-            style={{ background: 'none', border: 'none', color: '#3b82d4', cursor: 'pointer', fontWeight: 600, fontSize: 14 }}
-          >
-            Undo
-          </button>
-        </div>
-      )}
-
-      {loading ? (
-        <p>Loading…</p>
-      ) : (
-        <>
-          <p className="section-title">Open ({open.length})</p>
-          {open.length === 0 ? (
-            <p style={{ color: '#57606a', fontSize: 14 }}>No open questions.</p>
-          ) : (
-            open.map(q => <QuestionRow key={q.id} q={q} />)
-          )}
-
-          <p className="section-title" style={{ marginTop: 20 }}>Resolved ({resolved.length})</p>
-          {resolved.length === 0 ? (
-            <p style={{ color: '#57606a', fontSize: 14 }}>No resolved questions.</p>
-          ) : (
-            resolved.map(q => <QuestionRow key={q.id} q={q} />)
-          )}
-        </>
-      )}
-    </div>
+      {scope && <p className={styles.scope}>From this lesson note · <Link className="btn-link" href="/questions">Show all</Link></p>}
+      <Link href={withReturn('/questions/new', current)} className="btn-primary">Add a question</Link>
+      {error && <p className="field-error" role="alert">{error}</p>}
+      {!loaded && (error ? <button className="btn-secondary" onClick={() => { setError(''); void reload(); }}>Try again</button> : <p>Loading…</p>)}
+      {loaded && (['open', 'resolved'] as const).map(status => {
+        const items = rows.filter(q => q.status === status);
+        return <section key={status} aria-labelledby={'group-' + status}>
+          <h2 className="section-title" id={'group-' + status}>{status === 'open' ? 'Open' : 'Resolved'} ({items.length})</h2>
+          {items.length === 0 && <p>No {status} questions.</p>}
+          {items.map(q => <article key={q.id} className={'card ' + styles.row}>
+            <p>{q.wording}</p>
+            {q.sourceLesson && <p className={styles.source}>{formatDisplayDate(q.sourceLesson.date)} · {formatDisplayTime(q.sourceLesson.time)}</p>}
+            <div role="group" aria-label={'Status for ' + q.wording} className={styles.selector}>
+              {(['open', 'resolved'] as QuestionStatus[]).map(option =>
+                <button key={option} type="button" disabled={busy} aria-pressed={status === option}
+                  onClick={() => { if (status !== option) void act(() => changeQuestion(q.id, option)); }}>
+                  {option === 'open' ? 'Open' : 'Resolved'}
+                </button>
+              )}
+            </div>
+            <button type="button" className="btn-link" disabled={busy}
+              onClick={() => void act(() => changeQuestion(q.id, 'remove'))}>Remove from list</button>
+          </article>)}
+        </section>;
+      })}
+      {undo && <div className={'undo-banner ' + styles.feedback} role="status">
+        <span>{undo.message}</span>
+        <button type="button" disabled={busy} onClick={() => void act(async () => {
+          if (!await undoQuestionChange(undo)) setError('This change was already updated. Your latest question was kept.');
+          return null;
+        })}>Undo</button>
+      </div>}
+    </main>
   );
 }
 
 export default function QuestionsPage() {
-  return (
-    <Suspense fallback={<div className="page-content"><p>Loading…</p></div>}>
-      <QuestionsContent />
-    </Suspense>
-  );
+  return <Suspense fallback={<main className="page-content">Loading…</main>}><QuestionsContent /></Suspense>;
 }

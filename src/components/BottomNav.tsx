@@ -12,8 +12,12 @@ const tabs = [
 export default function BottomNav() {
   const pathname = usePathname();
 
+  if (/^\/(?:notes\/new|questions\/new|lessons\/(?:new|[^/]+\/(?:cancel|reschedule)))\/?$/.test(pathname)) return null;
+
   function isActive(href: string) {
     if (href === '/calendar') return pathname === '/calendar' || pathname === '/';
+    if (href === '/notes' && pathname.startsWith('/topics/')) return true;
+    if (href === '/records' && pathname.startsWith('/lessons/')) return true;
     return pathname.startsWith(href);
   }
 

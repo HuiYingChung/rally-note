@@ -1,15 +1,12 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { apiError, readJsonObject, serviceUnavailable } from '@/lib/api-input';
+import { readNoteContext, suggestCoachQuestion } from '@/lib/knowledge';
 
-export async function POST(req: NextRequest) {
+export async function POST(request: Request) {
   try {
-    const mode = process.env.APP_AI_MODE ?? 'fixture';
-    if (mode === 'fixture') {
-      return NextResponse.json({
-        suggestion: 'What formation should we use when both of us are on the defensive side?',
-      });
-    }
-    return NextResponse.json({ error: { code: 'NOT_CONFIGURED', message: 'Live suggestions not configured.', retryable: false } }, { status: 503 });
-  } catch {
-    return NextResponse.json({ error: { code: 'SERVER_ERROR', message: 'Internal server error', retryable: true } }, { status: 500 });
+    const { text, topicIds } = readNoteContext(await readJsonObject(request));
+    if ((process.env.APP_AI_MODE ?? 'fixture') !== 'fixture') return serviceUnavailable();
+    return Response.json({ suggestion: suggestCoachQuestion(text, topicIds) });
+  } catch (error) {
+    return apiError(error);
   }
 }

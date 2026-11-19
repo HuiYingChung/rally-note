@@ -7,7 +7,9 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --require ./tests/register.cjs --test tests/*.test.cjs",
+    "bob:record": "node ./scripts/record-bob-run.cjs"
   },
   "dependencies": {
     "idb": "^8.0.3",

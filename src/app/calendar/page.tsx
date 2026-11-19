@@ -1,11 +1,13 @@
 'use client';
-import { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { Suspense, useEffect, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { seedIfNeeded } from '@/lib/seed';
 import { getAllLessons, getAllNotes } from '@/lib/db';
 import type { Lesson, LessonNote } from '@/lib/types';
-import { formatDisplayDate, formatDisplayTime, now } from '@/lib/clock';
+import { formatDisplayDate, formatDisplayTime, nextScheduledLesson, toLocalDate } from '@/lib/clock';
+import { calendarDateDestination, validMonth } from '@/lib/lesson-calendar';
+import { useLessonClock } from '@/lib/useLessonClock';
+import { withReturn } from '@/lib/navigation';
 
 function getDaysInMonth(year: number, month: number) {
   return new Date(year, month + 1, 0).getDate();
@@ -19,55 +21,42 @@ function dateKey(year: number, month: number, day: number): string {
   return `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
-export default function CalendarPage() {
+function CalendarContent() {
   const router = useRouter();
-  const ref = now();
-  const [viewYear, setViewYear] = useState(ref.getFullYear());
-  const [viewMonth, setViewMonth] = useState(ref.getMonth());
+  const search = useSearchParams();
+  const ref = useLessonClock();
+  const today = toLocalDate(ref);
+  const requestedMonth = search.get('month');
+  const month = validMonth(requestedMonth) ? requestedMonth : today.slice(0, 7);
+  const [viewYear, monthNumber] = month.split('-').map(Number);
+  const viewMonth = monthNumber - 1;
+  const calendarUrl = '/calendar?month=' + month;
   const [lessons, setLessons] = useState<Lesson[]>([]);
   const [notes, setNotes] = useState<LessonNote[]>([]);
   const [ready, setReady] = useState(false);
+  const [loadError, setLoadError] = useState(false);
 
   useEffect(() => {
-    seedIfNeeded().then(() => {
-      Promise.all([getAllLessons(), getAllNotes()]).then(([l, n]) => {
-        setLessons(l);
-        setNotes(n);
-        setReady(true);
-      });
-    });
+    let active = true;
+    Promise.all([getAllLessons(), getAllNotes()]).then(([l, n]) => {
+      if (active) { setLessons(l); setNotes(n); setReady(true); }
+    }).catch(() => { if (active) setLoadError(true); });
+    return () => { active = false; };
   }, []);
 
-  // Build sets of dates
-  const lessonDates = new Set(lessons.filter(l => l.status !== 'cancelled').map(l => l.date));
   const noteLessonIds = new Set(notes.map(n => n.lessonId));
-  const noteDates = new Set(
-    lessons.filter(l => noteLessonIds.has(l.id)).map(l => l.date)
-  );
+  const noteDates = new Set(lessons.filter(l => noteLessonIds.has(l.id)).map(l => l.date));
+  const lessonDates = new Set(lessons.filter(l => l.status !== 'cancelled' || !noteDates.has(l.date)).map(l => l.date));
+  const upcoming = nextScheduledLesson(lessons, ref);
 
-  // Next scheduled lesson
-  const refMs = now().getTime();
-  const upcoming = lessons
-    .filter(l => l.status === 'scheduled')
-    .filter(l => {
-      const dt = new Date(`${l.date}T${l.time}:00`);
-      return dt.getTime() > refMs;
-    })
-    .sort((a, b) => `${a.date}T${a.time}`.localeCompare(`${b.date}T${b.time}`))[0];
-
+  function moveMonth(offset: number) {
+    const d = new Date(Date.UTC(viewYear, viewMonth + offset, 1));
+    const value = d.toISOString().slice(0, 7);
+    router.replace('/calendar?month=' + value, { scroll: false });
+  }
   function handleDayClick(date: string) {
-    const dayLessons = lessons.filter(l => l.date === date && l.status !== 'cancelled');
-    const dayNotes = notes.filter(n => {
-      const lesson = lessons.find(l => l.id === n.lessonId);
-      return lesson?.date === date;
-    });
-    if (dayLessons.length === 1 && dayNotes.length === 0) {
-      router.push(`/lessons/${dayLessons[0].id}`);
-    } else if (dayLessons.length > 1 || (dayLessons.length >= 1 && dayNotes.length > 0)) {
-      router.push(`/records?date=${date}`);
-    } else if (dayNotes.length > 0) {
-      router.push(`/notes?date=${date}`);
-    }
+    const route = calendarDateDestination(date, lessons, notes);
+    if (route) router.push(withReturn(route, calendarUrl));
   }
 
   const daysInMonth = getDaysInMonth(viewYear, viewMonth);
@@ -78,13 +67,11 @@ export default function CalendarPage() {
     <div className="page-content">
       <h1 className="page-title">Calendar</h1>
 
+      {loadError && <p role="alert">Could not load your lessons. Please reload to try again.</p>}
       {/* Month navigation */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
         <button
-          onClick={() => {
-            if (viewMonth === 0) { setViewMonth(11); setViewYear(y => y - 1); }
-            else setViewMonth(m => m - 1);
-          }}
+          onClick={() => moveMonth(-1)}
           className="btn-secondary"
           style={{ width: 'auto', padding: '6px 16px' }}
           aria-label="Previous month"
@@ -93,10 +80,7 @@ export default function CalendarPage() {
         </button>
         <strong style={{ fontSize: 16 }}>{monthName}</strong>
         <button
-          onClick={() => {
-            if (viewMonth === 11) { setViewMonth(0); setViewYear(y => y + 1); }
-            else setViewMonth(m => m + 1);
-          }}
+          onClick={() => moveMonth(1)}
           className="btn-secondary"
           style={{ width: 'auto', padding: '6px 16px' }}
           aria-label="Next month"
@@ -123,7 +107,7 @@ export default function CalendarPage() {
           const dk = dateKey(viewYear, viewMonth, day);
           const hasLesson = lessonDates.has(dk);
           const hasNote = noteDates.has(dk);
-          const isToday = dk === dateKey(ref.getFullYear(), ref.getMonth(), ref.getDate());
+          const isToday = dk === today;
           const isClickable = hasLesson || hasNote;
 
           return (
@@ -142,7 +126,7 @@ export default function CalendarPage() {
                 position: 'relative',
               }}
               aria-label={`${dk}${hasLesson ? ', has lesson' : ''}${hasNote ? ', has note' : ''}`}
-              disabled={!ready}
+              disabled={!ready || !isClickable}
             >
               {day}
               <div style={{ display: 'flex', justifyContent: 'center', gap: 2, marginTop: 2 }}>
@@ -167,32 +151,36 @@ export default function CalendarPage() {
       </div>
 
       {/* Next lesson card */}
-      {upcoming ? (
+      {!ready ? <p>{loadError ? '' : 'Loading…'}</p> : upcoming ? (
         <div className="card">
           <p className="section-title" style={{ margin: '0 0 6px' }}>Next lesson</p>
           <p style={{ fontWeight: 700, marginBottom: 2 }}>{formatDisplayDate(upcoming.date)} · {formatDisplayTime(upcoming.time)}</p>
           <p style={{ color: '#57606a', fontSize: 13, marginBottom: 8 }}>{upcoming.coach} · {upcoming.location}</p>
-          <Link href={`/lessons/${upcoming.id}/brief`} className="btn-primary" style={{ display: 'block', textDecoration: 'none', textAlign: 'center', padding: '8px 0' }}>
+          <Link href={withReturn(`/lessons/${upcoming.id}/brief`, calendarUrl)} className="btn-primary" style={{ display: 'block', textDecoration: 'none', textAlign: 'center', padding: '8px 0' }}>
             View practice focus and questions
           </Link>
-          <Link href={`/notes/new`} className="btn-secondary" style={{ display: 'block', textDecoration: 'none', textAlign: 'center', padding: '8px 0' }}>
+          <Link href={withReturn('/notes/new', calendarUrl)} className="btn-secondary" style={{ display: 'block', textDecoration: 'none', textAlign: 'center', padding: '8px 0' }}>
             Add notes to a past lesson
           </Link>
-          <Link href={`/lessons/new`} className="btn-secondary" style={{ display: 'block', textDecoration: 'none', textAlign: 'center', padding: '8px 0' }}>
+          <Link href={withReturn('/lessons/new', calendarUrl)} className="btn-secondary" style={{ display: 'block', textDecoration: 'none', textAlign: 'center', padding: '8px 0' }}>
             Schedule a lesson
           </Link>
         </div>
       ) : (
         <div className="card">
           <p style={{ color: '#57606a', marginBottom: 10 }}>No upcoming lessons.</p>
-          <Link href={`/notes/new`} className="btn-secondary" style={{ display: 'block', textDecoration: 'none', textAlign: 'center', padding: '8px 0' }}>
+          <Link href={withReturn('/notes/new', calendarUrl)} className="btn-secondary" style={{ display: 'block', textDecoration: 'none', textAlign: 'center', padding: '8px 0' }}>
             Add notes to a past lesson
           </Link>
-          <Link href={`/lessons/new`} className="btn-primary" style={{ display: 'block', textDecoration: 'none', textAlign: 'center', padding: '8px 0' }}>
+          <Link href={withReturn('/lessons/new', calendarUrl)} className="btn-primary" style={{ display: 'block', textDecoration: 'none', textAlign: 'center', padding: '8px 0' }}>
             Schedule a lesson
           </Link>
         </div>
       )}
     </div>
   );
+}
+
+export default function CalendarPage() {
+  return <Suspense fallback={<p className="page-content">Loading…</p>}><CalendarContent /></Suspense>;
 }

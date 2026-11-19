@@ -1,136 +1,130 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
-import { getLesson, getAllNotes, getAllQuestions, getLinksByNote, getNote } from '@/lib/db';
-import type { Lesson, LessonNote, CoachQuestion } from '@/lib/types';
-import { formatDisplayDate, formatDisplayTime } from '@/lib/clock';
+import { useParams, usePathname, useSearchParams } from 'next/navigation';
+import { getAllLessons, getAllNotes, getAllQuestions } from '@/lib/db';
+import { assignPendingQuestion } from '@/lib/question-store';
+import { effectiveLessonStatus, formatDisplayDate, formatDisplayTime } from '@/lib/clock';
+import { useLessonClock } from '@/lib/useLessonClock';
+import { learningTopics, supportingNotes, topicIdsForText } from '@/lib/knowledge';
+import { safeReturn, withReturn } from '@/lib/navigation';
+import type { CoachQuestion, Lesson } from '@/lib/types';
 
-export default function BriefPage() {
+type Source = ReturnType<typeof supportingNotes>[number];
+interface BriefData {
+  target?: Lesson;
+  sources: Source[];
+  questions: CoachQuestion[];
+}
+
+function Brief() {
   const { lessonId } = useParams<{ lessonId: string }>();
-  const [lesson, setLesson] = useState<Lesson | null>(null);
-  const [sourceNotes, setSourceNotes] = useState<LessonNote[]>([]);
-  const [openQuestions, setOpenQuestions] = useState<CoachQuestion[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [briefFocus, setBriefFocus] = useState('');
-  const [briefLoading, setBriefLoading] = useState(false);
-  const [briefError, setBriefError] = useState('');
+  const path = usePathname();
+  const params = useSearchParams();
+  const current = path + (params.size ? '?' + params.toString() : '');
+  const parent = safeReturn(params.get('from'), '/calendar');
+  const fromTopic = parent.startsWith('/topics/');
+  const parentLabel = fromTopic ? 'Learning Topic' : parent.startsWith('/questions') ? 'Questions'
+    : parent.startsWith('/lessons/') ? 'Lesson Record' : 'Calendar';
+  const at = useLessonClock();
+  const [data, setData] = useState<BriefData>();
+  const [focus, setFocus] = useState<{ focus: string; sourceNoteIds: string[] }>();
+  const [error, setError] = useState('');
+  const [assignError, setAssignError] = useState('');
+  const [assigning, setAssigning] = useState('');
+  const [revision, setRevision] = useState(0);
 
   useEffect(() => {
+    const controller = new AbortController();
     async function load() {
-      const l = await getLesson(lessonId);
-      setLesson(l ?? null);
-
-      // Find relevant notes (notes with topic doublesdefence/switching)
-      const allNotes = await getAllNotes();
-      const relevant = allNotes.filter(n =>
-        n.topicIds.includes('topic-doublesdefence') ||
-        n.practiceTopics.toLowerCase().includes('double') ||
-        n.practiceTopics.toLowerCase().includes('lift') ||
-        n.practiceTopics.toLowerCase().includes('defence')
-      );
-      setSourceNotes(relevant);
-
-      // Open questions targeting this lesson
-      const allQ = await getAllQuestions();
-      const targeted = allQ.filter(q =>
-        q.status === 'open' && q.listVisible &&
-        (q.targetLessonId === lessonId || !q.targetLessonId)
-      );
-      setOpenQuestions(targeted);
-      setLoading(false);
-    }
-    load();
-  }, [lessonId]);
-
-  async function generateBrief() {
-    if (!lesson) return;
-    setBriefLoading(true);
-    setBriefError('');
-    try {
-      const excerpts = sourceNotes.map(n => ({ id: n.id, text: n.originalText }));
-      const res = await fetch('/api/lessons/brief', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ targetDate: lesson.date, noteExcerpts: excerpts }),
-      });
-      const data = await res.json();
-      if (data.focus) {
-        setBriefFocus(data.focus);
-      } else {
-        setBriefError('Could not generate brief. Please try again.');
+      setData(undefined); setFocus(undefined); setError(''); setAssignError('');
+      try {
+        const [lessons, notes, questions] = await Promise.all([getAllLessons(), getAllNotes(), getAllQuestions()]);
+        if (controller.signal.aborted) return;
+        const target = lessons.find(l => l.id === lessonId);
+        const sources = target ? supportingNotes(target, lessons, notes) : [];
+        setData({ target, sources, questions });
+        if (!target || effectiveLessonStatus(target) !== 'scheduled') return;
+        if (!sources.length) { setFocus({ focus: 'No supporting lesson notes yet.', sourceNoteIds: [] }); return; }
+        const response = await fetch('/api/lessons/brief', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
+          body: JSON.stringify({ targetDate: target.date, noteExcerpts: sources.map(({ note }) => ({
+            id: note.id, text: note.originalText.slice(0, 3000),
+          })) }),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error?.message || 'Could not prepare a practice focus.');
+        const validIds = new Set(sources.map(s => s.note.id));
+        if (typeof result.focus !== 'string' || !Array.isArray(result.sourceNoteIds) ||
+            !result.sourceNoteIds.every((id: unknown) => typeof id === 'string' && validIds.has(id))) {
+          throw new Error('The practice focus did not identify its supporting notes.');
+        }
+        if (!controller.signal.aborted) setFocus(result);
+      } catch (cause) {
+        if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Could not load the lesson brief.');
       }
-    } catch {
-      setBriefError('Network error generating brief.');
-    } finally {
-      setBriefLoading(false);
     }
+    void load();
+    return () => controller.abort();
+  }, [lessonId, revision]);
+
+  async function assign(id: string) {
+    if (assigning) return;
+    setAssignError(''); setAssigning(id);
+    try {
+      await assignPendingQuestion(id, lessonId);
+      const questions = await getAllQuestions();
+      setData(current => current?.target?.id === lessonId ? { ...current, questions } : current);
+    } catch (cause) {
+      setAssignError(cause instanceof Error ? cause.message : 'Could not assign this question.');
+    } finally { setAssigning(''); }
   }
 
-  if (loading) return <div className="page-content"><p>Loading…</p></div>;
-  if (!lesson) return (
-    <div className="page-content">
-      <Link href="/calendar" className="back-link">← Back to Calendar</Link>
-      <p style={{ color: '#cf222e' }}>Lesson not found.</p>
-    </div>
-  );
+  const target = data?.target;
+  const available = target && effectiveLessonStatus(target, at) === 'scheduled';
+  const open = (data?.questions || []).filter(q => q.status === 'open' && q.listVisible);
+  const assigned = open.filter(q => q.targetLessonId === lessonId);
+  const pending = open.filter(q => !q.targetLessonId);
+  const supporting = (data?.sources || []).filter(row => focus?.sourceNoteIds.includes(row.note.id));
+  const first = supporting[0]?.note;
+  const firstTopics = first ? [...first.topicIds, ...topicIdsForText(first.originalText + ' ' + first.practiceTopics)] : [];
+  const topic = learningTopics.find(t => firstTopics.includes(t.id));
 
-  return (
-    <div className="page-content">
-      <Link href={`/lessons/${lessonId}`} className="back-link">← Back to Lesson Record</Link>
-      <h1 className="page-title">Next Lesson Brief</h1>
+  return <main className="page-content">
+    <Link className="back-link" href={parent}>Back to {parentLabel}</Link>
+    <h1 className="page-title">Next Lesson Brief</h1>
+    {error && <div role="alert"><p className="field-error">{error}</p><button className="btn-secondary" onClick={() => setRevision(r => r + 1)}>Retry</button></div>}
+    {!data && !error && <p role="status">Loading your lesson…</p>}
+    {data && !available && <p>{target ? 'This lesson is no longer upcoming.' : 'Lesson not found.'}</p>}
+    {available && target && <>
+      <p>{formatDisplayDate(target.date)} · {formatDisplayTime(target.time)}</p>
+      <p>{target.coach} · {target.location}</p>
+      <section className="card">
+        <h2 className="section-title">Practice focus</h2>
+        {!focus && !error && <p role="status">Preparing your practice focus…</p>}
+        {focus && <p>{focus.focus}</p>}
+      </section>
+      <section className="card">
+        <h2 className="section-title">Open coach questions</h2>
+        {assigned.length ? <ul>{assigned.map(q => <li key={q.id}>{q.wording}</li>)}</ul> : <p>No open questions for this lesson.</p>}
+      </section>
+      {pending.length > 0 && <section className="card"><h2 className="section-title">Pending questions</h2>
+        {pending.map(q => <div key={q.id}><p>{q.wording}</p><button className="btn-secondary" disabled={!!assigning} onClick={() => assign(q.id)}>
+          {assigning === q.id ? 'Assigning…' : 'Assign to this lesson'}</button></div>)}
+        {assignError && <p className="field-error" role="alert">{assignError}</p>}
+      </section>}
+      {first && <section className="card">
+        <h2 className="section-title">Focus drawn from these notes</h2>
+        <ul>{supporting.map(({ note, lesson }) => <li key={note.id}><Link href={withReturn('/notes/' + encodeURIComponent(note.id), current)}>
+          {formatDisplayDate(lesson.date)} · {formatDisplayTime(lesson.time)}
+        </Link></li>)}</ul>
+        {!fromTopic && topic && <p><Link className="btn-secondary" href={withReturn('/topics/' + encodeURIComponent(topic.id), current)}>View related lessons</Link></p>}
+        <p><Link className="btn-secondary" href={withReturn('/notes/' + encodeURIComponent(first.id) + '/concept', current)}>View related concept</Link></p>
+      </section>}
+    </>}
+  </main>;
+}
 
-      <div className="card">
-        <p style={{ fontWeight: 700 }}>{formatDisplayDate(lesson.date)} · {formatDisplayTime(lesson.time)}</p>
-        <p style={{ color: '#57606a', fontSize: 13 }}>{lesson.coach} · {lesson.location}</p>
-        {lesson.planNotes && <p style={{ marginTop: 6, fontSize: 14 }}>{lesson.planNotes}</p>}
-      </div>
-
-      {/* Practice focus */}
-      <p className="section-title">Practice focus</p>
-      {briefFocus ? (
-        <div className="card">
-          <p style={{ fontSize: 15 }}>{briefFocus}</p>
-        </div>
-      ) : (
-        <div>
-          <button className="btn-secondary" onClick={generateBrief} disabled={briefLoading} style={{ width: 'auto', padding: '8px 16px' }}>
-            {briefLoading ? 'Generating…' : 'Generate practice focus'}
-          </button>
-          {briefError && <p className="field-error" role="alert">{briefError}</p>}
-        </div>
-      )}
-
-      {/* Supporting notes */}
-      {sourceNotes.length > 0 && (
-        <div>
-          <p className="section-title">Supporting notes</p>
-          {sourceNotes.map(n => (
-            <div key={n.id} className="card" style={{ fontSize: 14 }}>
-              <p style={{ fontWeight: 600, marginBottom: 4 }}>{n.practiceTopics}</p>
-              <p style={{ color: '#57606a' }}>{n.originalText.slice(0, 120)}{n.originalText.length > 120 ? '…' : ''}</p>
-              <Link href={`/notes/${n.id}`} className="btn-link" style={{ display: 'inline-block', marginTop: 4 }}>View note</Link>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Open questions */}
-      {openQuestions.length > 0 && (
-        <div>
-          <p className="section-title">Open questions for this lesson</p>
-          {openQuestions.map(q => (
-            <div key={q.id} className="card">
-              <p style={{ fontSize: 14 }}>{q.wording}</p>
-              <span className="status-badge status-open">Open</span>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {openQuestions.length === 0 && sourceNotes.length === 0 && (
-        <p className="empty-state">No supporting notes or questions yet.</p>
-      )}
-    </div>
-  );
+export default function BriefPage() {
+  return <Suspense fallback={<p>Loading…</p>}><Brief /></Suspense>;
 }

@@ -1,177 +1,169 @@
 'use client';
-import { useEffect, useState } from 'react';
-import { useParams, useRouter } from 'next/navigation';
+import { Suspense, useEffect, useRef, useState } from 'react';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { getNote, getLesson, saveNote, deleteNote, getLinksByNote, getQuestion } from '@/lib/db';
-import type { LessonNote, Lesson, CoachQuestion } from '@/lib/types';
-import { now, formatDisplayDate, formatDisplayTime } from '@/lib/clock';
+import { getNote, getLesson, updateNote, deleteNote, getLinksByNote, getQuestion, getCancellationsByLesson } from '@/lib/db';
+import type { LessonNote, Lesson, NoteQuestionLink, Cancellation } from '@/lib/types';
+import { nowMs, formatDisplayDate, formatDisplayTime } from '@/lib/clock';
+import { learningTopics, topicIdsForText } from '@/lib/knowledge';
+import { noteTextError } from '@/lib/noteViews';
+import { safeReturn, withReturn } from '@/lib/navigation';
+import { returnLabel } from '@/lib/navigation-label';
+
+async function questionHistory(id: string) {
+  const links = await getLinksByNote(id);
+  return Promise.all(links.map(async link => {
+    const question = await getQuestion(link.questionId);
+    return question ? { ...link, status: question.status } : link;
+  }));
+}
+
+function NoteContent({ noteId }: { noteId: string }) {
+  const router = useRouter();
+  const params = useSearchParams();
+  const legacyTopic = learningTopics.find(topic => topic.id === params.get('fromTopic'))?.id;
+  const back = safeReturn(params.get('from'), legacyTopic ? '/topics/' + encodeURIComponent(legacyTopic) : '/notes');
+  const path = withReturn('/notes/' + encodeURIComponent(noteId), back);
+  const [note, setNote] = useState<LessonNote>();
+  const [lesson, setLesson] = useState<Lesson>();
+  const [archive, setArchive] = useState<Cancellation>();
+  const [questions, setQuestions] = useState<NoteQuestionLink[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState('');
+  const [topics, setTopics] = useState('');
+  const [reminders, setReminders] = useState('');
+  const [error, setError] = useState('');
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const inFlight = useRef(false);
+
+  useEffect(() => {
+    let active = true;
+    let generation = 0;
+    async function refreshQuestions() {
+      const ticket = ++generation;
+      try {
+        const rows = await questionHistory(noteId);
+        if (active && ticket === generation) setQuestions(rows);
+      } catch { if (active) setError('Questions could not be loaded. Reload to try again.'); }
+    }
+    async function load() {
+      try {
+        const saved = await getNote(noteId);
+        if (!active || !saved) return;
+        const [session, events] = await Promise.all([getLesson(saved.lessonId),
+          saved.kind === 'cancelled' ? getCancellationsByLesson(saved.lessonId) : Promise.resolve([])]);
+        if (!active) return;
+        setNote(saved); setLesson(session); setArchive(events.find(c => c.archiveNoteId === saved.id));
+        await refreshQuestions();
+      } catch { if (active) setError('Lesson note could not be loaded. Reload to try again.'); }
+      finally { if (active) setLoading(false); }
+    }
+    void load();
+    window.addEventListener('focus', refreshQuestions);
+    window.addEventListener('rally-note-questions', refreshQuestions);
+    const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('rally-note-questions');
+    channel?.addEventListener('message', refreshQuestions);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', refreshQuestions);
+      window.removeEventListener('rally-note-questions', refreshQuestions);
+      channel?.close();
+    };
+  }, [noteId]);
+
+  function edit(saved: LessonNote) {
+    setText(saved.originalText || saved.acceptedTranscript || '');
+    setTopics(saved.practiceTopics); setReminders(saved.coachReminders);
+    setEditing(true); setError('');
+  }
+
+  async function commit(remove: boolean) {
+    if (!note || inFlight.current) return;
+    if (!remove) {
+      const invalid = noteTextError(note.kind, text);
+      if (invalid) { setError(invalid); return; }
+    }
+    inFlight.current = true; setBusy(true); setError('');
+    try {
+      if (remove) {
+        await deleteNote(note.id);
+        router.replace(back.split('?')[0] === '/notes' ? back : '/notes');
+      } else {
+        const regular = note.kind === 'regular';
+        const updated: LessonNote = { ...note, originalText: text, updatedAt: nowMs() };
+        if (regular) {
+          updated.practiceTopics = topics;
+          updated.coachReminders = reminders;
+          updated.topicIds = topicIdsForText([text, topics, reminders].join('\n'));
+        }
+        await updateNote(updated);
+        setNote(updated); setEditing(false);
+      }
+    } catch {
+      setError(remove ? 'Could not delete this note. Try again.' : 'Could not save changes. Your edits are still here.');
+    } finally { inFlight.current = false; setBusy(false); }
+  }
+
+  const returnLink = <Link href={back} className="back-link">{returnLabel(back)}</Link>;
+  if (loading) return <p className="page-content">Loading…</p>;
+  if (!note) return <div className="page-content">{returnLink}<p role="alert">{error || 'Note not found.'}</p></div>;
+  if (confirm) return <div className="page-content" data-note-confirmation>
+    <h1 className="page-title">Delete this note?</h1>
+    <p>Deleting this note cannot be undone.</p>
+    {error && <p className="field-error" role="alert">{error}</p>}
+    <button className="btn-secondary" disabled={busy} onClick={() => { setConfirm(false); setError(''); }}>Keep note</button>
+    <button className="btn-danger" disabled={busy} onClick={() => commit(true)}>{busy ? 'Deleting…' : 'Delete note'}</button>
+  </div>;
+
+  const cancelled = note.kind === 'cancelled';
+  const date = archive?.sessionDate || lesson?.date;
+  const time = archive?.sessionTime || lesson?.time;
+  const personal = note.originalText || note.acceptedTranscript || '';
+  return <div className="page-content">
+    {returnLink}
+    <h1 className="page-title">{cancelled ? 'Cancelled Lesson Note' : 'Lesson Note'}</h1>
+    {date && time && <p>{formatDisplayDate(date)} · {formatDisplayTime(time)}</p>}
+    {editing ? <form onSubmit={event => { event.preventDefault(); void commit(false); }}>
+      <div className="form-group"><label htmlFor="edit-note">{cancelled ? 'My notes (optional)' : 'Lesson notes'}</label>
+        <textarea id="edit-note" value={text} onChange={e => { setText(e.target.value); setError(''); }} rows={5} disabled={busy} />
+      </div>
+      {!cancelled && <>
+        <div className="form-group"><label htmlFor="edit-topic">Practice topics</label>
+          <textarea id="edit-topic" value={topics} onChange={e => setTopics(e.target.value)} rows={2} disabled={busy} /></div>
+        <div className="form-group"><label htmlFor="edit-reminders">Coach reminders</label>
+          <textarea id="edit-reminders" value={reminders} onChange={e => setReminders(e.target.value)} rows={2} disabled={busy} /></div>
+      </>}
+      {error && <p role="alert" className="field-error">{error}</p>}
+      <button type="submit" className="btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save changes'}</button>
+      <button type="button" className="btn-secondary" disabled={busy} onClick={() => { setEditing(false); setError(''); }}>Cancel</button>
+      <button type="button" className="btn-danger" disabled={busy} onClick={() => { setConfirm(true); setError(''); }}>Delete note</button>
+    </form> : <>
+      {(personal || cancelled) && <section><h2 className="section-title">{cancelled ? 'My notes' : 'Lesson notes'}</h2>
+        <p style={{ whiteSpace: 'pre-wrap' }}>{personal || 'No personal notes.'}</p></section>}
+      {!cancelled && (note.practiceTopics || note.coachReminders) && <section>
+        <h2 className="section-title">AI summary</h2>
+        {note.practiceTopics && <><h3>Practice topics</h3><p style={{whiteSpace:'pre-wrap'}}>{note.practiceTopics}</p></>}
+        {note.coachReminders && <><h3>Coach reminders</h3><p style={{whiteSpace:'pre-wrap'}}>{note.coachReminders}</p></>}
+      </section>}
+      <section><h2 className="section-title">Questions for my coach</h2>
+        {questions.length ? questions.map(q => <div key={q.questionId} className="card"><p>{q.wording}</p>
+          <span className={'status-badge status-' + q.status}>{q.status === 'open' ? 'Open' : 'Resolved'}</span></div>) : <p>No saved questions.</p>}
+      </section>
+      {error && <p role="alert" className="field-error">{error}</p>}
+      <div style={{marginTop:16}}>
+        <button className="btn-secondary" onClick={() => edit(note)}>Edit</button>
+        {!cancelled && <>
+          <Link href={withReturn('/questions?sourceNoteId=' + encodeURIComponent(noteId), path)} className="btn-secondary">Coach questions</Link>
+          <Link href={withReturn('/notes/' + encodeURIComponent(noteId) + '/concept', path)} className="btn-secondary">Find related concepts</Link>
+        </>}
+      </div>
+    </>}
+  </div>;
+}
 
 export default function NoteDetailPage() {
   const { noteId } = useParams<{ noteId: string }>();
-  const router = useRouter();
-  const [note, setNote] = useState<LessonNote | null>(null);
-  const [lesson, setLesson] = useState<Lesson | null>(null);
-  const [questions, setQuestions] = useState<CoachQuestion[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [editing, setEditing] = useState(false);
-  const [editText, setEditText] = useState('');
-  const [editTopics, setEditTopics] = useState('');
-  const [editReminders, setEditReminders] = useState('');
-  const [editError, setEditError] = useState('');
-  const [showDelete, setShowDelete] = useState(false);
-  const [saving, setSaving] = useState(false);
-
-  async function load() {
-    const n = await getNote(noteId);
-    if (!n) { setLoading(false); return; }
-    setNote(n);
-    const l = await getLesson(n.lessonId);
-    setLesson(l ?? null);
-    const links = await getLinksByNote(noteId);
-    const qs = await Promise.all(links.map(lk => getQuestion(lk.questionId)));
-    setQuestions(qs.filter(Boolean) as CoachQuestion[]);
-    setLoading(false);
-  }
-
-  useEffect(() => { load(); }, [noteId]);
-
-  function startEdit() {
-    if (!note) return;
-    setEditText(note.originalText);
-    setEditTopics(note.practiceTopics);
-    setEditReminders(note.coachReminders);
-    setEditError('');
-    setEditing(true);
-  }
-
-  async function saveEdits() {
-    if (!note) return;
-    if (note.kind === 'regular' && !editText.trim()) {
-      setEditError('Note text cannot be blank.');
-      return;
-    }
-    if (note.kind === 'regular' && editText.trim() === '' && note.originalText) {
-      setEditError('A blank edit cannot overwrite a saved regular note.');
-      return;
-    }
-    setSaving(true);
-    const updated: LessonNote = {
-      ...note,
-      originalText: editText,
-      practiceTopics: editTopics,
-      coachReminders: editReminders,
-      updatedAt: now().getTime(),
-    };
-    await saveNote(updated);
-    setNote(updated);
-    setEditing(false);
-    setSaving(false);
-  }
-
-  async function confirmDelete() {
-    if (!note) return;
-    await deleteNote(noteId);
-    router.push('/notes');
-  }
-
-  if (loading) return <div className="page-content"><p>Loading…</p></div>;
-  if (!note) return (
-    <div className="page-content">
-      <Link href="/notes" className="back-link">← Back to Lesson Notes</Link>
-      <p style={{ color: '#cf222e' }}>Note not found.</p>
-    </div>
-  );
-
-  if (showDelete) {
-    return (
-      <div className="page-content">
-        <h1 className="page-title">Delete this note?</h1>
-        <p style={{ color: '#57606a', marginBottom: 20 }}>This cannot be undone.</p>
-        <button className="btn-secondary" onClick={() => setShowDelete(false)}>Keep note</button>
-        <button className="btn-danger" onClick={confirmDelete}>Delete note</button>
-      </div>
-    );
-  }
-
-  return (
-    <div className="page-content">
-      <Link href="/notes" className="back-link">← Back to Lesson Notes</Link>
-
-      {lesson && (
-        <p style={{ color: '#57606a', fontSize: 13, marginBottom: 4 }}>
-          {formatDisplayDate(lesson.date)} · {formatDisplayTime(lesson.time)}
-          {note.kind === 'cancelled' ? ' · Cancelled lesson note' : ''}
-        </p>
-      )}
-      <h1 className="page-title">{note.practiceTopics || 'Lesson Note'}</h1>
-
-      {editing ? (
-        <div>
-          {note.kind === 'regular' && (
-            <div className="form-group">
-              <label htmlFor="editText">Notes</label>
-              <textarea id="editText" value={editText} onChange={e => setEditText(e.target.value)} rows={5} />
-              {editError && <p className="field-error" role="alert">{editError}</p>}
-            </div>
-          )}
-          <div className="form-group">
-            <label htmlFor="editTopics">Practice topics</label>
-            <textarea id="editTopics" value={editTopics} onChange={e => setEditTopics(e.target.value)} rows={2} />
-          </div>
-          <div className="form-group">
-            <label htmlFor="editReminders">Coach reminders</label>
-            <textarea id="editReminders" value={editReminders} onChange={e => setEditReminders(e.target.value)} rows={2} />
-          </div>
-          <button className="btn-primary" onClick={saveEdits} disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</button>
-          <button className="btn-secondary" onClick={() => setEditing(false)}>Cancel</button>
-          <button className="btn-danger" onClick={() => { setEditing(false); setShowDelete(true); }}>Delete note</button>
-        </div>
-      ) : (
-        <div>
-          {note.originalText && (
-            <div>
-              <p className="section-title">Notes</p>
-              <p style={{ fontSize: 15, lineHeight: 1.7 }}>{note.originalText}</p>
-            </div>
-          )}
-          {note.practiceTopics && (
-            <div>
-              <p className="section-title">Practice topics</p>
-              <p style={{ fontSize: 15 }}>{note.practiceTopics}</p>
-            </div>
-          )}
-          {note.coachReminders && (
-            <div>
-              <p className="section-title">Coach reminders</p>
-              <p style={{ fontSize: 15 }}>{note.coachReminders}</p>
-            </div>
-          )}
-
-          {/* Questions linked to this note */}
-          <p className="section-title">Questions</p>
-          {questions.length === 0 ? (
-            <p style={{ color: '#57606a', fontSize: 14 }}>No saved questions.</p>
-          ) : (
-            questions.map(q => (
-              <div key={q.id} className="card">
-                <p style={{ fontSize: 14 }}>{q.wording}</p>
-                <span className={`status-badge status-${q.status}`}>{q.status.charAt(0).toUpperCase() + q.status.slice(1)}</span>
-              </div>
-            ))
-          )}
-
-          {/* Actions */}
-          <div style={{ marginTop: 16 }}>
-            <button className="btn-secondary" onClick={startEdit}>Edit</button>
-            <Link href={`/questions/new?sourceNoteId=${noteId}`} className="btn-secondary" style={{ display: 'block', textDecoration: 'none', textAlign: 'center' }}>
-              Coach questions
-            </Link>
-            <Link href={`/notes/${noteId}/concept`} className="btn-secondary" style={{ display: 'block', textDecoration: 'none', textAlign: 'center' }}>
-              Find related concepts
-            </Link>
-          </div>
-        </div>
-      )}
-    </div>
-  );
+  return <Suspense fallback={<p className="page-content">Loading…</p>}><NoteContent key={noteId} noteId={noteId} /></Suspense>;
 }

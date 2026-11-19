@@ -1,0 +1,24 @@
+# Dependencies and build products
+node_modules/
+.next/
+out/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Local secrets and service configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.vercel/
+
+# Private raw exports. Sanitized execution summaries are tracked in docs/bob-runs/.
+bob-raw/
+docs/bob-runs/private/
+
+# Tool and system files
+*.log
+.DS_Store
+Thumbs.db

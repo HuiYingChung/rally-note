@@ -1,30 +1,8 @@
-import {
-  saveLesson,
-  saveNote,
-  saveQuestion,
-  saveLink,
-  saveCard,
-  getAllLessons,
-} from './db';
-import type { Lesson, LessonNote, CoachQuestion, NoteQuestionLink, TeachingCard } from './types';
+import { getDB } from './db';
+import { reviewedTeachingCards, topicIdsForText } from './knowledge';
+import type { Lesson, LessonNote, CoachQuestion, NoteQuestionLink } from './types';
 
-const SEED_KEY = 'rally-note-seeded-v1';
-
-export async function seedIfNeeded(): Promise<void> {
-  if (typeof window === 'undefined') return;
-  if (localStorage.getItem(SEED_KEY)) return;
-
-  const existing = await getAllLessons();
-  if (existing.length > 0) {
-    localStorage.setItem(SEED_KEY, '1');
-    return;
-  }
-
-  await runSeed();
-  localStorage.setItem(SEED_KEY, '1');
-}
-
-async function runSeed(): Promise<void> {
+function referenceData() {
   const tz = 'America/Chicago';
   const now = Date.now();
 
@@ -98,7 +76,6 @@ async function runSeed(): Promise<void> {
       updatedAt: now,
     },
   ];
-  for (const l of lessons) await saveLesson(l);
 
   // --- Notes ---
   const notes: LessonNote[] = [
@@ -136,7 +113,6 @@ async function runSeed(): Promise<void> {
       updatedAt: now,
     },
   ];
-  for (const n of notes) await saveNote(n);
 
   // --- Questions ---
   const questions: CoachQuestion[] = [
@@ -160,7 +136,6 @@ async function runSeed(): Promise<void> {
       updatedAt: now,
     },
   ];
-  for (const q of questions) await saveQuestion(q);
 
   // --- Links ---
   const links: NoteQuestionLink[] = [
@@ -177,46 +152,132 @@ async function runSeed(): Promise<void> {
       status: 'open',
     },
   ];
-  for (const l of links) await saveLink(l);
 
-  // --- Teaching Cards ---
-  const cards: TeachingCard[] = [
-    {
-      id: 'topic-doublesdefence',
-      title: 'Doubles defensive formation',
-      aliases: ['doubles defence', 'doubles defense', 'defensive formation', 'side by side'],
-      passage:
-        'In doubles, when defending, both players should adopt a side-by-side formation. ' +
-        'This means standing level with your partner across the width of the court, ' +
-        'rather than one in front of the other. The side-by-side position allows each player to cover their half of the court effectively.',
-      sourceAuthor: 'UGA PEDB Program',
-      sourceTitle: 'Strategies, Ch.1 – Badminton, Doubles',
-      sourceUrl: 'https://open.online.uga.edu/badminton/chapter/strategies/',
-      sourceSection: 'Doubles strategy',
-      license: 'CC BY 4.0',
-      attribution: 'UGA PEDB Program, "Strategies," Ch.1 – Badminton, Doubles. Licensed under CC BY 4.0.',
-      adaptationNote: 'Passage adapted for conciseness.',
-      furtherReadingUrl:
-        'https://www.badminton.org.au/wp-content/uploads/2022/11/2.-BWF-ST-Lesson-Plans_Inclusivity_ENGLISH.pdf#page=106',
-      contentVersion: '1.0',
-      reviewDate: '2026-11-01',
-    },
-    {
-      id: 'topic-shortserve',
-      title: 'Short serve technique',
-      aliases: ['short serve', 'low serve', 'serve height'],
-      passage:
-        'The short serve in badminton aims to clear the net by as small a margin as possible, ' +
-        'making it harder for the opponent to attack. The shuttle should travel flat and low.',
-      sourceAuthor: 'RallyNote knowledge base',
-      sourceTitle: 'Short serve basics',
-      sourceUrl: '',
-      sourceSection: 'Serve technique',
-      license: 'CC BY 4.0',
-      attribution: 'RallyNote knowledge base.',
-      contentVersion: '1.0',
-      reviewDate: '2026-11-01',
-    },
-  ];
-  for (const c of cards) await saveCard(c);
+  return { lessons, notes, questions, links };
+}
+
+const marker = 'phase1-seed-v2';
+const cancellationMarker = 'legacy-cancellation-assignments-v1';
+
+function startSeedTransaction(db: Awaited<ReturnType<typeof getDB>>) {
+  return db.transaction(['appMeta', 'lessons', 'lessonNotes', 'coachQuestions', 'noteQuestionLinks', 'cancellations', 'teachingCards'], 'readwrite');
+}
+
+type SeedTransaction = ReturnType<typeof startSeedTransaction>;
+
+async function installReferenceData(tx: SeedTransaction) {
+  const data = referenceData();
+  const lessons = tx.objectStore('lessons');
+  const notes = tx.objectStore('lessonNotes');
+  const questions = tx.objectStore('coachQuestions');
+  const links = tx.objectStore('noteQuestionLinks');
+  const cards = tx.objectStore('teachingCards');
+  const existingLessons = await lessons.getAll();
+  const existingNotes = await notes.getAll();
+  const existingQuestions = await questions.getAll();
+  // V1 may have lost its localStorage flag. User-deleted notes must stay deleted.
+  const hasSeedLesson = existingLessons.some(l => data.lessons.some(f => f.id === l.id));
+  const established = hasSeedLesson ||
+    existingNotes.some(n => data.notes.some(f => f.id === n.id)) ||
+    existingQuestions.some(q => data.questions.some(f => f.id === q.id));
+  for (const lesson of data.lessons) {
+    if (!existingLessons.some(l => l.id === lesson.id)) await lessons.add(lesson);
+  }
+  if (!established) {
+    for (const note of data.notes) if (!await notes.get(note.id)) await notes.add(note);
+    for (const q of data.questions) if (!await questions.get(q.id)) await questions.add(q);
+    for (const link of data.links) if (!await links.get([link.noteId, link.questionId])) await links.add(link);
+  }
+  for (const note of existingNotes) {
+    if (note.kind === 'regular' && !note.topicIds?.length) {
+      const topicIds = topicIdsForText([note.originalText, note.practiceTopics, note.coachReminders].filter(Boolean).join('\n'));
+      if (topicIds.length) await notes.put({ ...note, topicIds });
+    }
+  }
+  for (const card of reviewedTeachingCards) await cards.put(card);
+  const oldCard = await cards.get('topic-shortserve');
+  if (oldCard?.sourceAuthor === 'RallyNote knowledge base' && !oldCard.sourceUrl) await cards.delete(oldCard.id);
+}
+
+// V1 kept the target on every assigned question and snapshotted only open questions.
+async function repairCancellationAssignments(tx: SeedTransaction) {
+  const notes = tx.objectStore('lessonNotes');
+  const history = tx.objectStore('cancellations');
+  const links = tx.objectStore('noteQuestionLinks');
+  const questions = tx.objectStore('coachQuestions');
+  const [lessons, allNotes, events, allQuestions] = await Promise.all([
+    tx.objectStore('lessons').getAll(), notes.getAll(), history.getAll(), questions.getAll(),
+  ]);
+  const lessonById = new Map(lessons.map(lesson => [lesson.id, lesson]));
+  const noteById = new Map(allNotes.map(note => [note.id, note]));
+  const targets = new Set(allQuestions.map(q => q.targetLessonId));
+  const eventCounts = new Map<string, number>();
+  for (const event of events) eventCounts.set(event.lessonId, (eventCounts.get(event.lessonId) ?? 0) + 1);
+
+  // A target is included only once a single cancellation and its lesson agree.
+  // An undefined archive means its old note was explicitly removed.
+  const releases = new Map<string, string | undefined>();
+  for (const event of events) {
+    let archive = event.archiveNoteId ? noteById.get(event.archiveNoteId) : undefined;
+    if (event.archiveNoteId && !archive) {
+      const { archiveNoteId, ...retained } = event;
+      await history.put(retained);
+    }
+    const lesson = lessonById.get(event.lessonId);
+    if (!lesson || lesson.status !== 'cancelled' || eventCounts.get(lesson.id) !== 1 ||
+        event.sessionDate !== lesson.date || event.sessionTime !== lesson.time || !targets.has(lesson.id)) continue;
+
+    if (!event.archiveNoteId) {
+      const candidates = allNotes.filter(n => n.kind === 'cancelled' && n.lessonId === lesson.id);
+      if (candidates.length > 1) continue;
+      archive = candidates[0];
+      if (!archive) {
+        archive = {
+          id: 'cancelled-note-' + crypto.randomUUID(), lessonId: lesson.id, kind: 'cancelled',
+          originalText: '', practiceTopics: '', coachReminders: '', topicIds: [],
+          createdAt: event.cancelledAt, updatedAt: event.cancelledAt,
+        };
+        await notes.add(archive);
+      }
+      await history.put({ ...event, archiveNoteId: archive.id });
+    }
+    if (archive && (archive.kind !== 'cancelled' || archive.lessonId !== lesson.id)) continue;
+    releases.set(lesson.id, archive?.id);
+  }
+
+  for (const question of allQuestions) {
+    const released = question.targetLessonId !== undefined && releases.has(question.targetLessonId);
+    const staleSource = question.sourceNoteId !== undefined && !noteById.has(question.sourceNoteId);
+    if (!released && !staleSource) continue;
+    const updated = { ...question };
+    if (staleSource) delete updated.sourceNoteId;
+    if (released) {
+      const archiveId = releases.get(question.targetLessonId!);
+      if (archiveId && !await links.get([archiveId, question.id])) {
+        await links.add({ noteId: archiveId, questionId: question.id, wording: question.wording, status: question.status });
+      }
+      delete updated.targetLessonId;
+    }
+    await questions.put(updated);
+  }
+}
+
+export async function seedIfNeeded(): Promise<void> {
+  const tx = startSeedTransaction(await getDB());
+  const meta = tx.objectStore('appMeta');
+  try {
+    if (!await meta.get(marker)) {
+      await installReferenceData(tx);
+      await meta.put({ id: marker });
+    }
+    if (!await meta.get(cancellationMarker)) {
+      await repairCancellationAssignments(tx);
+      await meta.put({ id: cancellationMarker });
+    }
+    await tx.done;
+  } catch (error) {
+    try { tx.abort(); } catch { /* already closed */ }
+    await tx.done.catch(() => {});
+    throw error;
+  }
 }

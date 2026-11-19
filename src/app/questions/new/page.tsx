@@ -1,107 +1,231 @@
 'use client';
-import { useState, Suspense } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { saveQuestion, saveLink } from '@/lib/db';
-import type { CoachQuestion, NoteQuestionLink } from '@/lib/types';
-import { now } from '@/lib/clock';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { getAllLessons, getLesson, getNote } from '@/lib/db';
+import { formatDisplayDate, formatDisplayTime, lessonStartMs, now } from '@/lib/clock';
+import { safeReturn, withReturn } from '@/lib/navigation';
+import { saveCoachQuestion } from '@/lib/question-store';
+import type { Lesson, LessonNote } from '@/lib/types';
+import styles from '../questions.module.css';
 
-const PERSONAL_SUGGESTION = 'When should I start my split step as my opponent hits?';
+const personalSuggestion = 'When should I start my split step as my opponent hits?';
+type Citation = { title: string; sourceUrl: string; license?: string; licenseUrl?: string; attribution?: string };
+type SourceResult = { outcome: 'supported'; answer: string; citations: Citation[] } | { outcome: 'insufficient_evidence' };
+type Draft = { id: string; wording: string; targetLessonId: string; checked?: { wording: string; result: SourceResult } };
+type Context = { source?: LessonNote; lesson?: Lesson; targets: Lesson[] };
 
-function uid() {
-  return `q-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+function loadDraft(key: string): Draft | undefined {
+  try {
+    const d = JSON.parse(sessionStorage.getItem(key) || 'null');
+    if (d && typeof d.id === 'string' && typeof d.wording === 'string' && typeof d.targetLessonId === 'string') return d;
+  } catch { /* Start a fresh draft when this tab has no readable saved draft. */ }
+}
+function remember(key: string, draft?: Draft) {
+  try {
+    if (draft) sessionStorage.setItem(key, JSON.stringify(draft));
+    else sessionStorage.removeItem(key);
+  } catch { /* The form remains editable in memory. */ }
+}
+function lessonLabel(lesson: Lesson) {
+  return formatDisplayDate(lesson.date) + ' · ' + formatDisplayTime(lesson.time) + ' · ' + lesson.coach + ' · ' + lesson.location;
+}
+function httpsLink(url?: string) {
+  try { return url && new URL(url).protocol === 'https:' ? url : undefined; }
+  catch { return undefined; }
+}
+async function getContext(sourceId: string): Promise<Context> {
+  if (!sourceId) return { targets: [] };
+  const [source, lessons] = await Promise.all([getNote(sourceId), getAllLessons()]);
+  if (!source) throw new Error('This source note no longer exists.');
+  const lesson = await getLesson(source.lessonId);
+  if (!lesson) throw new Error('The lesson for this note no longer exists.');
+  const at = now().getTime();
+  const targets = lessons.filter(l => l.status === 'scheduled' && lessonStartMs(l) > at)
+    .sort((a, b) => lessonStartMs(a) - lessonStartMs(b) || a.id.localeCompare(b.id));
+  return { source, lesson, targets };
+}
+async function requestJson(path: string, payload: object, signal?: AbortSignal) {
+  const res = await fetch(path, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), signal,
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data?.error?.message || 'The service is unavailable. Please try again.');
+  return data;
 }
 
-function NewQuestionContent() {
+function QuestionForm({ sourceId, from, fromConcept, checkingView, formUrl, sourceUrl }: {
+  sourceId: string; from: string; fromConcept: boolean; checkingView: boolean; formUrl: string; sourceUrl: string;
+}) {
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const sourceNoteId = searchParams.get('sourceNoteId') ?? '';
-  const [wording, setWording] = useState('');
-  const [showSuggestion, setShowSuggestion] = useState(!sourceNoteId);
+  const field = useRef<HTMLTextAreaElement>(null);
+  const didOpenCheck = useRef(false);
+  const busy = useRef(false);
+  const active = useRef(true);
+  const checkRequest = useRef<AbortController | null>(null);
+  const [pending, setPending] = useState<'check' | 'save' | null>(null);
+  const [context, setContext] = useState<Context | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [suggestion, setSuggestion] = useState('');
   const [error, setError] = useState('');
-  const [saving, setSaving] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const key = 'rally-note:question-draft:' + JSON.stringify([sourceId, from]);
+  const contextual = !!sourceId;
 
-  function handleKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
-    if (e.key === 'Tab' && showSuggestion && !wording.trim()) {
-      e.preventDefault();
-      setWording(PERSONAL_SUGGESTION);
-      setShowSuggestion(false);
+  useEffect(() => {
+    const abort = new AbortController();
+    active.current = true;
+    async function load() {
+      try {
+        const c = await getContext(sourceId);
+        if (abort.signal.aborted) return;
+        const saved = loadDraft(key) || { id: crypto.randomUUID(), wording: '', targetLessonId: c.targets[0]?.id || '' };
+        setContext(c); setDraft(saved); remember(key, saved); setError('');
+        if (c.source) {
+          try {
+            const data = await requestJson('/api/questions/suggest', { text: c.source.originalText || c.source.acceptedTranscript || '', topicIds: c.source.topicIds }, abort.signal);
+            if (!abort.signal.aborted && typeof data.suggestion === 'string') setSuggestion(data.suggestion);
+          } catch { /* Typing and saving do not require a suggestion. */ }
+        } else setSuggestion(personalSuggestion);
+      } catch (e) {
+        if (!abort.signal.aborted) setError(e instanceof Error ? e.message : 'Could not load this question form.');
+      }
+    }
+    void load();
+    return () => { active.current = false; abort.abort(); checkRequest.current?.abort(); };
+  }, [sourceId, key, attempt]);
+
+  function update(next: Draft) {
+    remember(key, next); setDraft(next); setError('');
+  }
+  function acceptSuggestion() {
+    if (draft && !draft.wording && suggestion) {
+      update({ ...draft, wording: suggestion, checked: undefined });
+      field.current?.focus();
+      requestAnimationFrame(() => field.current?.select());
     }
   }
-
-  async function handleSave() {
-    if (!wording.trim()) {
-      setError('Enter a question for your coach.');
-      return;
-    }
-    if (saving) return;
-    setSaving(true);
-    const ts = now().getTime();
-    const q: CoachQuestion = {
-      id: uid(),
-      wording: wording.trim(),
-      status: 'open',
-      listVisible: true,
-      sourceNoteId: sourceNoteId || undefined,
-      createdAt: ts,
-      updatedAt: ts,
-    };
-    await saveQuestion(q);
-    if (sourceNoteId) {
-      const link: NoteQuestionLink = {
-        noteId: sourceNoteId,
-        questionId: q.id,
-        wording: q.wording,
-        status: 'open',
-      };
-      await saveLink(link);
-    }
-    router.push('/questions');
+  function discard() {
+    remember(key);
+    router.replace(from);
+  }
+  function backToDraft() {
+    if (didOpenCheck.current) { didOpenCheck.current = false; router.back(); }
+    else router.replace(formUrl);
+  }
+  async function submit(action: 'check' | 'save') {
+    if (!draft || busy.current) return;
+    const wording = draft.wording.trim();
+    if (!wording) { setError('Enter a question for your coach.'); field.current?.focus(); return; }
+    busy.current = true;
+    setPending(action); setError('');
+    try {
+      if (action === 'check') {
+        const controller = new AbortController();
+        checkRequest.current = controller;
+        const result: SourceResult = await requestJson('/api/knowledge/check', { question: wording }, controller.signal);
+        if (!active.current || controller.signal.aborted) return;
+        if (result.outcome !== 'insufficient_evidence' &&
+            (result.outcome !== 'supported' || !result.answer || !Array.isArray(result.citations) || !result.citations.length)) {
+          throw new Error('The source check could not return a reference. Please try again.');
+        }
+        update({ ...draft, checked: { wording, result } });
+        didOpenCheck.current = true;
+        router.push(sourceUrl);
+      } else {
+        const q = await saveCoachQuestion({ id: draft.id, wording, sourceNoteId: sourceId || undefined,
+          targetLessonId: contextual && draft.targetLessonId ? draft.targetLessonId : undefined });
+        remember(key);
+        if (!active.current) return;
+        try { sessionStorage.removeItem('rally-note:question-list:undo'); } catch { /* Optional notice. */ }
+        const destination = contextual && q.status === 'open' && q.targetLessonId
+          ? withReturn('/lessons/' + encodeURIComponent(q.targetLessonId) + '/brief', '/questions') : '/questions';
+        router.replace(destination);
+      }
+    } catch (e) {
+      if (!active.current) return;
+      setError(e instanceof Error ? e.message : 'Could not complete the request. Your wording is still here.');
+      if (action === 'save' && contextual) {
+        try { setContext(await getContext(sourceId)); } catch { /* Keep the original draft available. */ }
+      }
+    } finally { busy.current = false; checkRequest.current = null; if (active.current) setPending(null); }
   }
 
-  return (
-    <div className="page-content">
-      <Link href="/questions" className="back-link">← Back to Questions</Link>
-      <h1 className="page-title">Add a Question</h1>
+  if (!context || !draft) return <main className="page-content">
+    <Link href={from} className="back-link">Back to {contextual ? (fromConcept ? 'Related Concept' : 'Lesson Note') : 'Questions'}</Link>
+    {error ? <><p role="alert" className="field-error">{error}</p><button className="btn-secondary" onClick={() => setAttempt(a => a + 1)}>Try again</button></> : <p>Loading…</p>}
+  </main>;
 
-      {sourceNoteId && (
-        <p style={{ fontSize: 13, color: '#57606a', marginBottom: 12 }}>
-          This question will be linked to your note. <Link href={`/notes/${sourceNoteId}`} className="btn-link">View note</Link>
-        </p>
-      )}
-
-      <div className="form-group" style={{ position: 'relative' }}>
-        <label htmlFor="wording">Question for my coach</label>
-        <textarea
-          id="wording"
-          value={wording}
-          onChange={e => { setWording(e.target.value); setShowSuggestion(false); }}
-          onKeyDown={handleKeyDown}
-          rows={4}
-          aria-describedby={showSuggestion && !wording.trim() ? 'suggestion-hint' : undefined}
-        />
-        {showSuggestion && !wording.trim() && (
-          <p id="suggestion-hint" style={{ fontSize: 12, color: '#57606a', marginTop: 4 }}>
-            Suggestion (press Tab to accept): <em>{PERSONAL_SUGGESTION}</em>
-          </p>
-        )}
-        {error && <p className="field-error" role="alert">{error}</p>}
+  if (checkingView && contextual) {
+    const checked = draft.checked;
+    return <main className="page-content">
+      <button className="back-link" onClick={backToDraft}>Back to Coach Question</button>
+      <h1 className="page-title">Source Check</h1>
+      {checked ? <>
+        <p className="section-title">Your question</p><p>{checked.wording}</p>
+        {context.lesson && <p className={styles.source}>{lessonLabel(context.lesson)}</p>}
+        {checked.result.outcome === 'supported' ? <>
+          <h2 className="section-title">Source answer</h2><p>{checked.result.answer}</p>
+          {checked.result.citations.map(c => <div className="card" key={c.sourceUrl}>
+            {httpsLink(c.sourceUrl) ? <a className="btn-link" href={httpsLink(c.sourceUrl)} target="_blank" rel="noopener noreferrer">{c.title}</a> : <p>{c.title}</p>}
+            {c.attribution && <p>{c.attribution}</p>}
+            {c.license && (httpsLink(c.licenseUrl) ? <a className="btn-link" href={httpsLink(c.licenseUrl)} target="_blank" rel="noopener noreferrer">{c.license}</a> : <p>{c.license}</p>)}
+          </div>)}
+        </> : <>
+          <h2 className="section-title">No matching answer</h2>
+          <p>No reference in the teaching library answers this question.</p><p>You can save it to ask your coach.</p>
+        </>}
+      </> : <p>Return to your question to check for a source.</p>}
+    </main>;
+  }
+  const unavailable = !!draft.targetLessonId && !context.targets.some(l => l.id === draft.targetLessonId);
+  return <main className="page-content">
+    <button type="button" className="back-link" onClick={discard} disabled={!!pending}>Back to {contextual ? (fromConcept ? 'Related Concept' : 'Lesson Note') : 'Questions'}</button>
+    <h1 className="page-title">{contextual ? 'Coach Question' : 'Add a question'}</h1>
+    {context.lesson && <><p className="section-title">From your lesson</p><p>{lessonLabel(context.lesson)}</p></>}
+    <form onSubmit={e => { e.preventDefault(); void submit('save'); }}>
+      <div className="form-group">
+        <label htmlFor="coach-wording">Question for my coach</label>
+        <div className={styles.inputWrap}>
+          <textarea ref={field} id="coach-wording" rows={4} value={draft.wording} disabled={!!pending}
+            onChange={e => update({ ...draft, wording: e.target.value, checked: undefined })}
+            onKeyDown={e => { if (e.key === 'Tab' && !e.shiftKey && !draft.wording && suggestion) { e.preventDefault(); acceptSuggestion(); } }}
+            aria-describedby={!draft.wording && suggestion ? 'coach-suggestion' : undefined} />
+          {!draft.wording && suggestion && <button type="button" tabIndex={-1} id="coach-suggestion" className={styles.suggestion}
+            aria-label={'Use suggestion: ' + suggestion} onClick={acceptSuggestion}>{suggestion}</button>}
+        </div>
       </div>
+      {contextual && <div className="form-group">
+        <label htmlFor="target-lesson">Save for</label>
+        <select id="target-lesson" value={draft.targetLessonId} disabled={!!pending}
+          onChange={e => update({ ...draft, targetLessonId: e.target.value })}>
+          <option value="">Unassigned</option>
+          {unavailable && <option value={draft.targetLessonId} disabled>Previously selected lesson is unavailable</option>}
+          {context.targets.map(l => <option key={l.id} value={l.id}>{lessonLabel(l)}</option>)}
+        </select>
+      </div>}
+      {error && <p className="field-error" role="alert">{error}</p>}
+      {contextual && <button type="button" className="btn-secondary" disabled={!!pending} onClick={() => void submit('check')}>{pending === 'check' ? 'Checking…' : 'Check for a source'}</button>}
+      <button type="submit" className="btn-primary" disabled={!!pending}>{pending === 'save' ? 'Saving…' : 'Save question'}</button>
+      <button type="button" className="btn-secondary" onClick={discard} disabled={!!pending}>Cancel</button>
+    </form>
+  </main>;
+}
 
-      <button className="btn-primary" onClick={handleSave} disabled={saving}>
-        {saving ? 'Saving…' : 'Save question'}
-      </button>
-      <Link href="/questions" className="btn-secondary" style={{ display: 'block', textDecoration: 'none', textAlign: 'center' }}>
-        Cancel
-      </Link>
-    </div>
-  );
+function QuestionRoute() {
+  const params = useSearchParams();
+  const sourceId = params.get('sourceNoteId') || '';
+  const fromConcept = params.get('fromConcept') === '1' || params.get('from')?.split('?')[0].endsWith('/concept') === true;
+  const fallback = sourceId ? '/notes/' + encodeURIComponent(sourceId) + (fromConcept ? '/concept' : '') : '/questions';
+  const from = safeReturn(params.get('from') || params.get('returnTo'), fallback);
+  const query = new URLSearchParams(params.toString());
+  query.delete('view');
+  const formUrl = '/questions/new' + (query.size ? '?' + query.toString() : '');
+  query.set('view', 'source');
+  return <QuestionForm key={JSON.stringify([sourceId, from])} sourceId={sourceId} from={from} fromConcept={fromConcept}
+    checkingView={params.get('view') === 'source'} formUrl={formUrl} sourceUrl={'/questions/new?' + query.toString()} />;
 }
 
 export default function NewQuestionPage() {
-  return (
-    <Suspense fallback={<div className="page-content"><p>Loading…</p></div>}>
-      <NewQuestionContent />
-    </Suspense>
-  );
+  return <Suspense fallback={<main className="page-content">Loading…</main>}><QuestionRoute /></Suspense>;
 }

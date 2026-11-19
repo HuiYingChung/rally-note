@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import './globals.css';
+import StorageGate from '@/components/StorageGate';
 import BottomNav from '@/components/BottomNav';
 
 export const metadata: Metadata = {
@@ -15,8 +16,7 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body>
-        {children}
-        <BottomNav />
+        <StorageGate>{children}<BottomNav /></StorageGate>
       </body>
     </html>
   );

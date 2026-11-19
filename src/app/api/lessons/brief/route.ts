@@ -1,39 +1,27 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { ApiInputError, apiError, readJsonObject, serviceUnavailable } from '@/lib/api-input';
+import { practiceFocus } from '@/lib/knowledge';
 
-export async function POST(req: NextRequest) {
+export async function POST(request: Request) {
   try {
-    const body = await req.json();
-    const noteExcerpts: Array<{ id: string; text: string }> = body?.noteExcerpts ?? [];
-    const mode = process.env.APP_AI_MODE ?? 'fixture';
-
-    if (mode === 'fixture') {
-      if (noteExcerpts.length === 0) {
-        return NextResponse.json({
-          focus: 'Focus on consolidating your recent practice. No supporting notes found.',
-          sourceNoteIds: [],
-        });
-      }
-
-      // Check if the notes are about doubles defence
-      const doublesNotes = noteExcerpts.filter(n =>
-        n.text.toLowerCase().includes('double') ||
-        n.text.toLowerCase().includes('partner') ||
-        n.text.toLowerCase().includes('lift') ||
-        n.text.toLowerCase().includes('defence')
-      );
-
-      const sourceNoteIds = (doublesNotes.length > 0 ? doublesNotes : noteExcerpts.slice(0, 2)).map(n => n.id);
-
-      return NextResponse.json({
-        focus:
-          'Focus on doubles defensive positioning. Practice moving to a side-by-side formation immediately after lifting from the net. ' +
-          'This directly addresses the pattern noted in your recent sessions.',
-        sourceNoteIds,
-      });
+    const { targetDate, noteExcerpts } = await readJsonObject(request, 1024 * 1024);
+    if (typeof targetDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(targetDate) ||
+        !Number.isFinite(Date.parse(targetDate)) || new Date(targetDate).toISOString().slice(0, 10) !== targetDate) {
+      throw new ApiInputError('Choose a valid lesson date.');
     }
-
-    return NextResponse.json({ error: { code: 'NOT_CONFIGURED', message: 'Live brief generation not configured.', retryable: false } }, { status: 503 });
-  } catch {
-    return NextResponse.json({ error: { code: 'SERVER_ERROR', message: 'Internal server error', retryable: true } }, { status: 500 });
+    if (!Array.isArray(noteExcerpts) || noteExcerpts.length > 20) throw new ApiInputError('Provide up to 20 note excerpts.');
+    const ids = new Set<string>();
+    const excerpts = noteExcerpts.map((item: unknown) => {
+      if (!item || typeof item !== 'object' || !('id' in item) || !('text' in item) ||
+          typeof item.id !== 'string' || !item.id.trim() || item.id.length > 128 || ids.has(item.id) ||
+          typeof item.text !== 'string' || !item.text.trim() || item.text.length > 3000) {
+        throw new ApiInputError('Each excerpt needs a distinct note ID and up to 3,000 characters of text.');
+      }
+      ids.add(item.id);
+      return { id: item.id, text: item.text.trim() };
+    });
+    if ((process.env.APP_AI_MODE ?? 'fixture') !== 'fixture') return serviceUnavailable();
+    return Response.json(practiceFocus(excerpts));
+  } catch (error) {
+    return apiError(error);
   }
 }
