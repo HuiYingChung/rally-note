@@ -1,0 +1,91 @@
+// Core TypeScript types for RallyNote
+
+export type LessonStatus = 'scheduled' | 'completed' | 'cancelled';
+export type NoteKind = 'regular' | 'cancelled';
+export type QuestionStatus = 'open' | 'resolved';
+
+export interface Lesson {
+  id: string;
+  date: string; // YYYY-MM-DD local
+  time: string; // HH:mm local
+  timezone: string;
+  coach: string;
+  location: string;
+  planNotes?: string;
+  status: LessonStatus;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface LessonNote {
+  id: string;
+  lessonId: string;
+  kind: NoteKind;
+  originalText: string;
+  acceptedTranscript?: string;
+  practiceTopics: string;
+  coachReminders: string;
+  topicIds: string[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface CoachQuestion {
+  id: string;
+  wording: string;
+  status: QuestionStatus;
+  listVisible: boolean;
+  sourceNoteId?: string;
+  targetLessonId?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface NoteQuestionLink {
+  noteId: string;
+  questionId: string;
+  wording: string; // snapshot at time of link
+  status: QuestionStatus; // last displayed status
+}
+
+export interface Cancellation {
+  id: string;
+  lessonId: string;
+  cancelledAt: number;
+  sessionDate: string; // YYYY-MM-DD
+  sessionTime: string; // HH:mm
+  reason?: string;
+  archiveNoteId?: string;
+}
+
+export interface TeachingCard {
+  id: string;
+  title: string;
+  aliases: string[];
+  passage: string;
+  sourceAuthor: string;
+  sourceTitle: string;
+  sourceUrl: string;
+  sourceSection: string;
+  license: string;
+  attribution: string;
+  adaptationNote?: string;
+  furtherReadingUrl?: string;
+  contentVersion: string;
+  reviewDate: string;
+}
+
+export interface WorkingState {
+  id: string; // draft ID
+  step: 'pick-lesson' | 'capture' | 'transcript' | 'summary';
+  chosenLessonId?: string;
+  originalText: string;
+  acceptedTranscript?: string;
+  editedPracticeTopics: string;
+  editedCoachReminders: string;
+  entryContext: string; // route to return to on discard
+  currentQuestionDraft?: string;
+  undoQuestionId?: string;
+  undoQuestionPrevStatus?: QuestionStatus;
+  undoQuestionPrevVisible?: boolean;
+}
