@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { deleteWorkingState, getWorkingState, saveWorkingState } from '@/lib/db';
-import { captureOrigin, newCaptureDraft, type CaptureDraft } from '@/lib/noteCapture';
+import { captureOriginal, captureOrigin, newCaptureDraft, type CaptureDraft } from '@/lib/noteCapture';
 import { safeReturn } from '@/lib/navigation';
 
 type BackHandler = (target?: string) => void;
@@ -49,7 +49,13 @@ export function useNoteCaptureDraft(onBack: BackHandler) {
       const entryDay = url.searchParams.get('date');
       if (!restored && entryDay && /^\d{4}-\d{2}-\d{2}$/.test(entryDay)) initial.selectedDay = entryDay;
       initial.entryContext = safeReturn(initial.entryContext, '/notes');
-      if (initial.step === 'pick-lesson') initial.step = 'capture';
+      // Older voice drafts stored a second text field. Restore both in the current editor.
+      if (initial.step === 'transcript' || (initial.step === 'capture' && initial.acceptedTranscript?.trim())) {
+        initial.originalText = captureOriginal(initial);
+        initial.acceptedTranscript = '';
+        initial.step = 'capture';
+      }
+      if (initial.step === 'pick-lesson' || initial.step === 'chat') initial.step = 'capture';
       data.current = initial;
       url.searchParams.set('draft', draftId);
       if (history.state?.captureKey !== draftId || history.state?.captureMark !== 'guard') {

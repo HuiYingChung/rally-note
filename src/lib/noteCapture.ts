@@ -28,12 +28,12 @@ export function canCapture(lesson: Lesson | undefined): lesson is Lesson {
   return !!lesson && effectiveLessonStatus(lesson) === 'completed' && isPast(lesson.date, lesson.time, lesson.timezone);
 }
 
-export function captureErrors(draft: WorkingState, lesson: Lesson | undefined, recordOnly = false): string[] {
+export function captureErrors(draft: WorkingState, lesson: Lesson | undefined): string[] {
   const errors: string[] = [];
   if (!canCapture(lesson)) errors.push('Choose a lesson date and time.');
-  if (recordOnly) return errors;
-  if (draft.step === 'transcript' && !draft.acceptedTranscript?.trim()) errors.push('Enter a transcript or re-record.');
-  else if (!captureOriginal(draft).trim()) errors.push(draft.step === 'summary' ? 'Add lesson notes before saving.' : 'Enter lesson notes or record your voice.');
+  // Legacy transcript step: preserved for old notes that contain an accepted voice transcript.
+  if (draft.step === 'transcript' && !draft.acceptedTranscript?.trim()) errors.push('Enter a transcript before saving.');
+  else if (!captureOriginal(draft).trim()) errors.push(draft.step === 'summary' ? 'Add lesson notes before saving.' : 'Enter lesson notes before saving.');
   return errors;
 }
 

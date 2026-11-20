@@ -19,7 +19,7 @@ test('lesson identity and canonical source text survive date selection, voice an
     assert.deepEqual(captureErrors(draft, invalid), ['Choose a lesson date and time.']);
   }
   assert.deepEqual(captureErrors({ ...draft, originalText: ' ', acceptedTranscript: '', step: 'summary' }, lesson), ['Add lesson notes before saving.']);
-  assert.deepEqual(captureErrors({ ...draft, acceptedTranscript: ' ', step: 'transcript' }, lesson), ['Enter a transcript or re-record.']);
+  assert.deepEqual(captureErrors({ ...draft, acceptedTranscript: ' ', step: 'transcript' }, lesson), ['Enter a transcript before saving.']);
   assert.deepEqual(readSummary({ practiceTopics: ['One', 'Two'], coachReminders: [] }),
     { editedPracticeTopics: 'One\nTwo', editedCoachReminders: '' });
   assert.throws(() => readSummary({ practiceTopics: 'One', coachReminders: [] }));
@@ -61,7 +61,7 @@ function capturePage(initial, { fetcher, commit } = {}) {
   const hooks = [];
   let index = 0;
   let effects = [];
-  const CaptureRecording = () => null;
+  const TutorChat = () => null;
   const DatePicker = () => null;
   const update = (patch, dirty = true) => { data.current = { ...data.current, ...patch, dirty: data.current.dirty || dirty }; };
   const React = {
@@ -77,7 +77,7 @@ function capturePage(initial, { fetcher, commit } = {}) {
     }
   };
   const imports = {
-    react: React, '@/components/DatePicker': DatePicker, '@/components/CaptureRecording': CaptureRecording,
+    react: React, '@/components/DatePicker': DatePicker, '@/components/TutorChat': TutorChat,
     '@/components/useNoteCaptureDraft': { useNoteCaptureDraft: () => ({
       draft: data.current, data, update, writes: { current: Promise.resolve() }, leave: route => left.push(route), warning: '',
       discard: async route => left.push(route)
@@ -109,28 +109,78 @@ function capturePage(initial, { fetcher, commit } = {}) {
     assert.ok(item, name); return item.props.onClick();
   };
   const input = (id, value) => render().find(n => n.props.id === id).props.onChange({ target: { value } });
-  return { data, left, render, button, input, string, CaptureRecording, DatePicker, fetcher };
+  return { data, left, render, button, input, string, TutorChat, DatePicker, fetcher };
 }
 
-test('re-record and Cancel keep the edited transcript; a replacement is accepted only on success', async () => {
-  const draft = { ...newCaptureDraft('capture-test1234', 'first', '/lessons/first'), step: 'transcript', originalText: 'Written.', acceptedTranscript: 'Edited voice.' };
+test('Chat with AI tutor button opens TutorChat; cancel preserves draft; onFinish merges text', async () => {
+  const draft = newCaptureDraft('capture-test1234', 'first', '/lessons/first');
+  draft.originalText = 'I worked on my serve today.';
   const page = capturePage(draft);
   page.render(); await tick();
-  await page.button('Re-record');
-  let recorder = page.render().find(n => n.type === page.CaptureRecording);
-  assert.ok(recorder);
-  recorder.props.onCancel();
-  assert.equal(page.data.current.step, 'transcript');
-  assert.equal(page.data.current.acceptedTranscript, 'Edited voice.');
-  await page.button('Re-record');
-  recorder = page.render().find(n => n.type === page.CaptureRecording);
-  recorder.props.onTranscript('Replacement.', true);
-  assert.equal(captureOriginal(page.data.current), 'Written.\n\nReplacement.');
-  assert.equal(page.data.current.transcriptionFixture, true);
-  page.button('Cancel note'); page.button('Keep editing');
-  assert.equal(page.data.current.acceptedTranscript, 'Replacement.');
-  page.button('Cancel note'); await page.button('Discard note');
-  assert.deepEqual(page.left, ['/lessons/first']);
+  // Chat button is visible on the capture step.
+  const chatButton = page.render().find(n => n.type === 'button' && page.string(n) === 'Chat with your AI tutor');
+  assert.ok(chatButton, 'Chat with your AI tutor button present');
+  // No TutorChat component rendered yet.
+  assert.ok(!page.render().find(n => n.type === page.TutorChat), 'TutorChat not shown before open');
+  // Click opens the chat.
+  chatButton.props.onClick();
+  const chat = page.render().find(n => n.type === page.TutorChat);
+  assert.ok(chat, 'TutorChat shown after open');
+  // Existing text passed as existingText prop.
+  assert.equal(chat.props.existingText, 'I worked on my serve today.');
+  // Cancel closes and preserves draft.
+  chat.props.onCancel();
+  assert.ok(!page.render().find(n => n.type === page.TutorChat), 'TutorChat closed after cancel');
+  assert.equal(page.data.current.originalText, 'I worked on my serve today.', 'draft text preserved after cancel');
+  // Re-open and finish with a generated draft.
+  page.render().find(n => n.type === 'button' && page.string(n) === 'Chat with your AI tutor').props.onClick();
+  const chat2 = page.render().find(n => n.type === page.TutorChat);
+  const history = [{ role: 'tutor', content: "Hi! What's one moment from this lesson you'd like to talk through?" },
+    { role: 'learner', content: 'I struggled with low serve placement.' }];
+  chat2.props.onFinish('I struggled with low serve placement.', history, 1);
+  assert.ok(!page.render().find(n => n.type === page.TutorChat), 'TutorChat closed after finish');
+  assert.ok(page.data.current.originalText.includes('I struggled with low serve placement.'), 'draft updated with AI text');
+  assert.equal(page.data.current.chatRoundCount, 1, 'round count stored');
+  // Learner turns, replies, round count and unsent wording are restored together.
+  page.render().find(n => n.type === 'button' && page.string(n) === 'Chat with your AI tutor').props.onClick();
+  const chat3 = page.render().find(n => n.type === page.TutorChat);
+  const nextHistory = [...history, { role: 'tutor', content: 'What did you notice?' }];
+  chat3.props.onChange({ chatHistory: nextHistory, chatRoundCount: 2, chatComposer: 'unsent text' });
+  chat3.props.onCancel();
+  await page.button('Chat with your AI tutor');
+  const resumed = page.render().find(n => n.type === page.TutorChat);
+  assert.deepEqual(resumed.props.history, nextHistory);
+  assert.equal(resumed.props.roundCount, 2);
+  assert.equal(resumed.props.composer, 'unsent text');
+  assert.equal(chat3.props.reducedMotion, false, 'reducedMotion prop forwarded');
+  const chooseTime = lessonId => page.render().find(n => n.props.name === 'capture-lesson' && n.props.value === lessonId).props.onChange();
+  resumed.props.onCancel();
+  chooseTime('second');
+  await page.button('Chat with your AI tutor');
+  const otherSession = page.render().find(n => n.type === page.TutorChat);
+  assert.deepEqual(otherSession.props.history, []);
+  assert.equal(otherSession.props.composer, '');
+  assert.equal(otherSession.props.roundCount, 0);
+  otherSession.props.onCancel();
+  chooseTime('first');
+  await page.button('Chat with your AI tutor');
+  const originalSession = page.render().find(n => n.type === page.TutorChat);
+  assert.deepEqual(originalSession.props.history, nextHistory);
+  assert.equal(originalSession.props.roundCount, 2);
+  assert.equal(originalSession.props.composer, 'unsent text');
+});
+
+test('restored written and transcribed words can be edited and saved in the standard note field', async () => {
+  const draft = newCaptureDraft('capture-test-legacy', 'first', '/lessons/first');
+  draft.originalText = 'Written.\n\nTranscribed voice.';
+  let savedText;
+  const page = capturePage(draft, { commit: async current => { savedText = captureOriginal(current); return 'saved'; } });
+  page.render(); await tick();
+  assert.equal(page.render().find(n => n.props.id === 'capture-text').props.value, draft.originalText);
+  page.input('capture-text', draft.originalText + ' Edited.');
+  await page.button('Save without AI summary');
+  assert.equal(savedText, 'Written.\n\nTranscribed voice. Edited.');
+  assert.deepEqual(page.left, ['/notes/saved?from=%2Flessons%2Ffirst']);
 });
 
 test('editing during a pending summary drops late data; failed save retains the editable draft and unlocks retry', async t => {
@@ -159,7 +209,7 @@ test('editing during a pending summary drops late data; failed save retains the 
 });
 
 
-test('browser Back offers a dirty draft, refresh resumes the same step, and confirmed discard clears browser and IDB copies', async t => {
+test('browser Back offers a dirty draft; refresh migrates a legacy transcript; discard clears browser and IDB copies', async t => {
   const sessions = new Map(), persisted = new Map(), replaced = [], listeners = new Map();
   let backRequests = 0, discardFails = false;
   const origin = '/calendar?date=2026-11-17';
@@ -218,7 +268,10 @@ test('browser Back offers a dirty draft, refresh resumes the same step, and conf
   assert.equal(draft.data.current.acceptedTranscript, 'Original memo');
   ui.unmount(); sessions.clear(); // Refresh exercises the IndexedDB copy.
   ui = mount(); ui.render(); await tick(); draft = ui.render();
-  assert.equal(draft.data.current.id, id); assert.equal(draft.data.current.step, 'transcript');
+  assert.equal(draft.data.current.id, id);
+  assert.equal(draft.data.current.step, 'capture');
+  assert.equal(draft.data.current.originalText, 'Type then speak\n\nOriginal memo');
+  assert.equal(draft.data.current.acceptedTranscript, '');
   assert.equal(draft.data.current.dirty, true);
   discardFails = true;
   await assert.rejects(() => draft.discard(origin));

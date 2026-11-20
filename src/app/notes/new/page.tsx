@@ -1,24 +1,56 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import DatePicker from '@/components/DatePicker';
-import CaptureRecording from '@/components/CaptureRecording';
+import TutorChat from '@/components/TutorChat';
 import PilotWordmark from '@/components/PilotWordmark';
 import { useNoteCaptureDraft } from '@/components/useNoteCaptureDraft';
 import { getAllLessons, getLesson } from '@/lib/db';
 import { formatDisplayDate, formatDisplayTime } from '@/lib/clock';
 import { withReturn } from '@/lib/navigation';
-import { MAX_AUDIO_SECONDS, MAX_NOTE_CHARS } from '@/lib/captureLimits';
+import { MAX_NOTE_CHARS } from '@/lib/captureLimits';
 import { canCapture, captureErrors, captureOriginal, readSummary, type CaptureDraft } from '@/lib/noteCapture';
 import { CaptureLessonChanged, commitCapturedNote } from '@/lib/captureStorage';
-import type { Lesson } from '@/lib/types';
+import type { ChatMessage, Lesson } from '@/lib/types';
 import styles from '../note-layout.module.css';
 
+const emptyHistory: ChatMessage[] = [];
+
+function selectLesson(draft: CaptureDraft, chosenLessonId: string, selectedDay: string): Partial<CaptureDraft> {
+  const selection = { chosenLessonId, selectedDay };
+  if (chosenLessonId === draft.chosenLessonId) return selection;
+  const chatsByLesson = { ...draft.chatsByLesson };
+  if (draft.chosenLessonId && (draft.chatHistory?.length || draft.chatComposer)) {
+    chatsByLesson[draft.chosenLessonId] = {
+      chatHistory: draft.chatHistory, chatRoundCount: draft.chatRoundCount, chatComposer: draft.chatComposer,
+    };
+  }
+  const restored = chatsByLesson[chosenLessonId];
+  delete chatsByLesson[chosenLessonId];
+  return { ...selection, chatsByLesson, chatHistory: restored?.chatHistory,
+    chatRoundCount: restored?.chatRoundCount, chatComposer: restored?.chatComposer };
+}
+
+/** Detect user preference for reduced motion — returns false on first render (SSR-safe). */
+function useReducedMotion() {
+  const [reduced, setReduced] = useState(false);
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    setReduced(mq.matches);
+    const handler = () => setReduced(mq.matches);
+    mq.addEventListener('change', handler);
+    return () => mq.removeEventListener('change', handler);
+  }, []);
+  return reduced;
+}
+
 export default function NewNotePage() {
+  const reducedMotion = useReducedMotion();
   const [lessons, setLessons] = useState<Lesson[]>([]);
   const [lessonError, setLessonError] = useState('');
   const [lessonsReady, setLessonsReady] = useState(false);
   const [reload, setReload] = useState(0);
-  const [recording, setRecording] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
   const [summaryPending, setSummaryPending] = useState(false);
@@ -28,7 +60,6 @@ export default function NewNotePage() {
   const [discardError, setDiscardError] = useState('');
   const lock = useRef(false);
   const summaryRequest = useRef<AbortController | null>(null);
-  const voiceAttempt = useRef(0);
   const capture = useNoteCaptureDraft(requestExit);
   const { draft } = capture;
 
@@ -44,16 +75,15 @@ export default function NewNotePage() {
     return () => { live = false; };
   }, [reload]);
 
-  useEffect(() => () => { voiceAttempt.current++; summaryRequest.current?.abort(); }, []);
+  useEffect(() => () => { summaryRequest.current?.abort(); }, []);
 
   useEffect(() => {
     if (!lessonsReady || !draft?.selectedDay || draft.chosenLessonId) return;
     const choices = lessons.filter(lesson => lesson.date === draft.selectedDay);
-    if (choices.length === 1) capture.update({ chosenLessonId: choices[0].id }, false);
+    if (choices.length === 1) capture.update(selectLesson(draft, choices[0].id, draft.selectedDay), false);
   }, [lessonsReady, lessons, draft?.selectedDay, draft?.chosenLessonId, capture.update]);
 
   function invalidateRequests() {
-    voiceAttempt.current++;
     summaryRequest.current?.abort();
     summaryRequest.current = null;
     setSummaryPending(false);
@@ -72,7 +102,7 @@ export default function NewNotePage() {
     if (!current || lock.current) return;
     invalidateRequests();
     if (discardTarget) { setDiscardTarget(''); return; }
-    if (recording) { setRecording(false); return; }
+    if (chatOpen) { setChatOpen(false); return; }
     const destination = target || current.entryContext;
     if (current.dirty) { setDiscardError(''); setDiscardTarget(destination); }
     else capture.leave(destination);
@@ -86,24 +116,10 @@ export default function NewNotePage() {
     catch { setDiscardError('Your draft could not be discarded. Retry or keep editing.'); lock.current = false; setSaving(false); }
   }
 
-  function validate(current: CaptureDraft, recordOnly = false) {
-    const issues = captureErrors(current, lessons.find(l => l.id === current.chosenLessonId), recordOnly);
+  function validate(current: CaptureDraft) {
+    const issues = captureErrors(current, lessons.find(l => l.id === current.chosenLessonId));
     setErrors(issues);
     return issues.length === 0;
-  }
-
-  async function record() {
-    const current = capture.data.current;
-    if (!current || lock.current || !validate(current, true)) return;
-    invalidateRequests();
-    const attempt = voiceAttempt.current;
-    try {
-      const lesson = await getLesson(current.chosenLessonId!);
-      if (attempt !== voiceAttempt.current) return;
-      if (!canCapture(lesson)) { setErrors(['Choose a lesson date and time.']); setReload(n => n + 1); return; }
-      setSummaryError('');
-      setRecording(true);
-    } catch { if (attempt === voiceAttempt.current) setErrors(['Your lesson could not be checked. Retry recording.']); }
   }
 
   async function summarize() {
@@ -165,6 +181,32 @@ export default function NewNotePage() {
     }
   }
 
+  function openChat() {
+    if (lock.current) return;
+    // Validate lesson only (no note content required to open chat).
+    const current = capture.data.current;
+    if (!current) return;
+    const lesson = lessons.find(l => l.id === current.chosenLessonId);
+    if (!canCapture(lesson)) {
+      setErrors(['Choose a lesson date and time.']);
+      return;
+    }
+    invalidateRequests();
+    setErrors([]);
+    setChatOpen(true);
+  }
+
+  function handleChatFinish(draftText: string, history: ChatMessage[], roundCount: number) {
+    // Both draft paths receive the existing note. Reappending it here would repeat the learner's text.
+    capture.update({ originalText: draftText, chatHistory: history, chatRoundCount: roundCount, chatComposer: '' });
+    setChatOpen(false);
+  }
+
+  function handleChatCancel() {
+    // Preserve the existing draft; just close the chat panel.
+    setChatOpen(false);
+  }
+
   if (!draft) return <main className="page-content"><p role="status">Loading…</p></main>;
   const chosen = lessons.find(l => l.id === draft.chosenLessonId);
   const day = draft.selectedDay || chosen?.date || '';
@@ -183,13 +225,28 @@ export default function NewNotePage() {
     </div>
   </main>;
 
-  if (recording) return <main className="page-content"><CaptureRecording lessonLabel={label}
-    onCancel={() => setRecording(false)} onTranscript={(text, fixture) => {
-      change({ acceptedTranscript: text, transcriptionFixture: fixture, step: 'transcript' });
-      setRecording(false);
-    }} /></main>;
-
   const captureStep = draft.step === 'capture';
+
+  // Chat view — open inside the existing capture layout.
+  if (chatOpen && captureStep) return <main className="page-content pilot-screen pilot-capture">
+    <header className="pilot-masthead">
+      <PilotWordmark />
+      <button type="button" className="pilot-cancel" onClick={handleChatCancel} disabled={saving}>Back to note</button>
+    </header>
+    <h1 className="page-title">Chat with your AI tutor</h1>
+    <TutorChat
+      existingText={draft.originalText}
+      history={draft.chatHistory ?? emptyHistory}
+      roundCount={draft.chatRoundCount ?? 0}
+      composer={draft.chatComposer ?? ''}
+      onChange={capture.update}
+      onFinish={handleChatFinish}
+      onCancel={handleChatCancel}
+      disabled={saving}
+      reducedMotion={reducedMotion}
+    />
+  </main>;
+
   const manualSave = <button type="button" className="btn-primary" disabled={saving || !lessonsReady} onClick={save}>
     {saving ? 'Saving…' : 'Save without AI summary'}</button>;
   const generateSummary = <button type="button" className="btn-secondary" disabled={summaryPending || saving || !lessonsReady} onClick={summarize}>
@@ -200,20 +257,19 @@ export default function NewNotePage() {
       <PilotWordmark />
       <button type="button" className="pilot-cancel" onClick={() => requestExit()} disabled={saving}>Cancel note</button>
     </header>}
-    <h1 className="page-title">{draft.step === 'summary' ? 'Review / Edit AI Summary' :
-      draft.step === 'transcript' ? 'Review / Edit Transcript' : 'Create Lesson Note'}</h1>
+    <h1 className="page-title">{draft.step === 'summary' ? 'Review / Edit AI Summary' : 'Create Lesson Note'}</h1>
 
     {(captureStep || !chosen) ? <div className={captureStep ? 'form-group pilot-lesson-choice' : 'form-group'}>
       <DatePicker id="capture-lesson-date" label="Choose a lesson" value={day} placeholder="Choose a lesson"
         markedDates={lessons.map(l => l.date)} markerLabel="Completed lesson" disabled={fieldsDisabled || !lessonsReady}
         onChange={date => {
           const options = lessons.filter(l => l.date === date);
-          change({ selectedDay: date, chosenLessonId: options.length === 1 ? options[0].id : '' });
+          change(selectLesson(draft, options.length === 1 ? options[0].id : '', date));
         }} />
       {day && lessonsReady && !dayLessons.length && <p role="status">{formatDisplayDate(day)} · No completed lessons.</p>}
       {dayLessons.length > 1 && <fieldset className={captureStep ? 'pilot-times' : undefined}><legend>Choose a time</legend>
         {dayLessons.map(l => <label key={l.id}><input type="radio" name="capture-lesson" value={l.id}
-          checked={draft.chosenLessonId === l.id} disabled={fieldsDisabled} onChange={() => change({ chosenLessonId: l.id })} />
+          checked={draft.chosenLessonId === l.id} disabled={fieldsDisabled} onChange={() => change(selectLesson(draft, l.id, day))} />
           <span><time dateTime={l.time}>{formatDisplayTime(l.time)}</time> · {l.coach} · {l.location}</span></label>)}
       </fieldset>}
       {chosen && dayLessons.length <= 1 && <p>{label} · {chosen.coach} · {chosen.location}</p>}
@@ -231,11 +287,6 @@ export default function NewNotePage() {
       <textarea id="capture-text" aria-describedby="capture-prompts" rows={4} value={draft.originalText}
         disabled={fieldsDisabled} onChange={e => change({ originalText: e.target.value })} />
     </section>}
-    {draft.step === 'transcript' && <div className={'form-group ' + styles.reviewFields}><label htmlFor="capture-transcript">Transcript</label>
-      {draft.transcriptionFixture && <p role="status">Development transcription fixture</p>}
-      <textarea id="capture-transcript" rows={6} disabled={fieldsDisabled} value={draft.acceptedTranscript || ''}
-        onChange={e => change({ acceptedTranscript: e.target.value })} />
-    </div>}
     {draft.step === 'summary' ? <>
       <button type="button" className="btn-link" aria-expanded={expanded} aria-controls="capture-original"
         onClick={() => setExpanded(!expanded)}>Original notes</button>
@@ -247,24 +298,17 @@ export default function NewNotePage() {
       <div className={'form-group ' + styles.reviewFields}><label htmlFor="capture-reminders">Coach reminders</label>
         <textarea id="capture-reminders" rows={3} value={draft.editedCoachReminders} disabled={fieldsDisabled}
           onChange={e => change({ editedCoachReminders: e.target.value })} /></div>
-    </> : <>
-      {captureStep ? <div className="pilot-voice">
-        <button type="button" className="btn-secondary" aria-describedby="capture-limit"
-          onClick={record} disabled={saving || !lessonsReady}>
-          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-            strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-            <rect x="9" y="2.5" width="6" height="12" rx="3" />
-            <path d="M5.5 10.5v1a6.5 6.5 0 0 0 13 0v-1M12 18v3.5M9 21.5h6" />
-          </svg>
-          Record voice
-        </button>
-        <p id="capture-limit">Voice recordings are limited to {MAX_AUDIO_SECONDS} seconds.</p>
-      </div> : <>
-        <p>Voice recordings are limited to {MAX_AUDIO_SECONDS} seconds.</p>
-        <button type="button" className="btn-secondary" onClick={record} disabled={saving || !lessonsReady}>Re-record</button>
-      </>}
+    </> : captureStep ? <div className="pilot-voice">
+      <button type="button" className="btn-secondary" aria-describedby="capture-chat-hint"
+        onClick={openChat} disabled={saving || !lessonsReady}>
+        Chat with your AI tutor
+      </button>
+      <p id="capture-chat-hint">Answer up to three follow-up questions, then turn your chat into a note you can edit.</p>
+      {summaryError && <p className="field-error" role="alert">{summaryError}</p>}
+    </div> : <>
       {summaryError && <p className="field-error" role="alert">{summaryError}</p>}
     </>}
+
     <div className={captureStep ? 'pilot-actions' : styles.actions}>
       {draft.step === 'summary'
         ? <button type="button" className="btn-primary" onClick={save} disabled={saving || !lessonsReady}>{saving ? 'Saving…' : 'Save note'}</button>
