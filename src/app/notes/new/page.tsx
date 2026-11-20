@@ -247,7 +247,6 @@ export default function NewNotePage() {
       <div className={'form-group ' + styles.reviewFields}><label htmlFor="capture-reminders">Coach reminders</label>
         <textarea id="capture-reminders" rows={3} value={draft.editedCoachReminders} disabled={fieldsDisabled}
           onChange={e => change({ editedCoachReminders: e.target.value })} /></div>
-      <button type="button" className="btn-primary" onClick={save} disabled={saving || !lessonsReady}>{saving ? 'Saving…' : 'Save note'}</button>
     </> : <>
       {captureStep ? <div className="pilot-voice">
         <button type="button" className="btn-secondary" aria-describedby="capture-limit"
@@ -265,9 +264,13 @@ export default function NewNotePage() {
         <button type="button" className="btn-secondary" onClick={record} disabled={saving || !lessonsReady}>Re-record</button>
       </>}
       {summaryError && <p className="field-error" role="alert">{summaryError}</p>}
-      <div className={captureStep ? 'pilot-actions' : styles.actions}>{manualSave}{generateSummary}</div>
     </>}
-    {!captureStep && <button type="button" className="btn-secondary"
-      onClick={() => requestExit()} disabled={saving}>Cancel note</button>}
+    <div className={captureStep ? 'pilot-actions' : styles.actions}>
+      {draft.step === 'summary'
+        ? <button type="button" className="btn-primary" onClick={save} disabled={saving || !lessonsReady}>{saving ? 'Saving…' : 'Save note'}</button>
+        : <>{manualSave}{generateSummary}</>}
+      {!captureStep && <button type="button" className="btn-secondary"
+        onClick={() => requestExit()} disabled={saving}>Cancel note</button>}
+    </div>
   </main>;
 }
