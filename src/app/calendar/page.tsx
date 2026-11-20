@@ -70,11 +70,17 @@ function CalendarContent() {
 
       {loadError && <p role="alert">Could not load your lessons. Please reload to try again.</p>}
       <div className={styles.month}>
+        <button type="button" className={styles.monthButton} aria-label="Previous month" onClick={() => moveMonth(-1)}>
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
+            <path d="M12 1 2 8l10 7Z" />
+          </svg>
+        </button>
         <h2 className="section-title" aria-live="polite">{monthName}</h2>
-        <div className={styles.monthControls}>
-          <button onClick={() => moveMonth(-1)} className="btn-secondary" aria-label="Previous month">Prev</button>
-          <button onClick={() => moveMonth(1)} className="btn-secondary" aria-label="Next month">Next</button>
-        </div>
+        <button type="button" className={styles.monthButton} aria-label="Next month" onClick={() => moveMonth(1)}>
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
+            <path d="m4 1 10 7-10 7Z" />
+          </svg>
+        </button>
       </div>
 
       <div className={styles.grid}>
