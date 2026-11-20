@@ -1,5 +1,8 @@
-import { ApiInputError, apiError, readJsonObject, serviceUnavailable } from '@/lib/api-input';
+import { apiError } from '@/lib/api-error';
+import { ApiInputError, readJsonObject, serviceUnavailable } from '@/lib/api-input';
 import { practiceFocus } from '@/lib/knowledge';
+import { cachedLiveCall } from '@/lib/resultCache';
+import { generateBriefWithWatsonx, getWatsonxConfig } from '@/lib/watsonx';
 
 export async function POST(request: Request) {
   try {
@@ -19,8 +22,15 @@ export async function POST(request: Request) {
       ids.add(item.id);
       return { id: item.id, text: item.text.trim() };
     });
-    if ((process.env.APP_AI_MODE ?? 'fixture') !== 'fixture') return serviceUnavailable();
-    return Response.json(practiceFocus(excerpts));
+
+    const mode = process.env.APP_AI_MODE ?? 'fixture';
+    if (mode !== 'fixture' && mode !== 'live') return serviceUnavailable();
+    if (mode === 'fixture' || !excerpts.length) return Response.json(practiceFocus(excerpts));
+
+    getWatsonxConfig();
+    const result = await cachedLiveCall(request, 'brief', [targetDate, excerpts],
+      () => generateBriefWithWatsonx(targetDate, excerpts));
+    return Response.json(result);
   } catch (error) {
     return apiError(error);
   }

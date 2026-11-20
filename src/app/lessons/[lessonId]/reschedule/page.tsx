@@ -71,7 +71,7 @@ function RescheduleForm() {
   if (loadFailed || !lesson) return (
     <div className="page-content">
       <Link href="/records" className="back-link">Back to Lesson Records</Link>
-      <p style={{ color: '#cf222e' }}>{loadFailed ? 'Could not load the lesson.' : 'Lesson not found.'}</p>
+      <p className="field-error" role="alert">{loadFailed ? 'Could not load the lesson.' : 'Lesson not found.'}</p>
     </div>
   );
 
@@ -84,10 +84,10 @@ function RescheduleForm() {
   }
 
   return (
-    <div className="page-content">
+    <main className="page-content">
       <Link href={recordUrl} className="back-link">Back to Lesson Record</Link>
       <h1 className="page-title">Reschedule Lesson</h1>
-      <p>Current lesson: {formatDisplayDate(lesson.date)} · {formatDisplayTime(lesson.time)}</p>
+      <p className="meta">Current lesson: {formatDisplayDate(lesson.date)} · {formatDisplayTime(lesson.time)}</p>
       <form onSubmit={handleSubmit} noValidate>
         <div className="form-group">
           <label htmlFor="date">Date</label>
@@ -114,12 +114,12 @@ function RescheduleForm() {
           <textarea id="planNotes" value={planNotes} onChange={e => setPlanNotes(e.target.value)} rows={3} />
         </div>
         {field("form")}
-        <button type="submit" className="btn-primary" disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</button>
-        <Link href={recordUrl} className="btn-secondary" style={{ display: 'block', textDecoration: 'none', textAlign: 'center' }}>
-          Cancel
-        </Link>
+        <div className="action-stack">
+          <button type="submit" className="btn-primary" disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</button>
+          <Link href={recordUrl} className="btn-secondary">Cancel</Link>
+        </div>
       </form>
-    </div>
+    </main>
   );
 }
 

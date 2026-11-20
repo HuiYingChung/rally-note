@@ -2,6 +2,7 @@
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
+import PilotWordmark from '@/components/PilotWordmark';
 import { getNote, getLesson, updateNote, deleteNote, getLinksByNote, getQuestion, getCancellationsByLesson } from '@/lib/db';
 import type { LessonNote, Lesson, NoteQuestionLink, Cancellation } from '@/lib/types';
 import { nowMs, formatDisplayDate, formatDisplayTime } from '@/lib/clock';
@@ -9,6 +10,7 @@ import { learningTopics, topicIdsForText } from '@/lib/knowledge';
 import { noteTextError } from '@/lib/noteViews';
 import { safeReturn, withReturn } from '@/lib/navigation';
 import { returnLabel } from '@/lib/navigation-label';
+import styles from '../note-layout.module.css';
 
 async function questionHistory(id: string) {
   const links = await getLinksByNote(id);
@@ -108,24 +110,28 @@ function NoteContent({ noteId }: { noteId: string }) {
 
   const returnLink = <Link href={back} className="back-link">{returnLabel(back)}</Link>;
   if (loading) return <p className="page-content">Loading…</p>;
-  if (!note) return <div className="page-content">{returnLink}<p role="alert">{error || 'Note not found.'}</p></div>;
-  if (confirm) return <div className="page-content" data-note-confirmation>
+  if (!note) return <main className="page-content">{returnLink}<p role="alert">{error || 'Note not found.'}</p></main>;
+  if (confirm) return <main className="page-content" data-note-confirmation>
     <h1 className="page-title">Delete this note?</h1>
     <p>Deleting this note cannot be undone.</p>
     {error && <p className="field-error" role="alert">{error}</p>}
-    <button className="btn-secondary" disabled={busy} onClick={() => { setConfirm(false); setError(''); }}>Keep note</button>
-    <button className="btn-danger" disabled={busy} onClick={() => commit(true)}>{busy ? 'Deleting…' : 'Delete note'}</button>
-  </div>;
+    <div className={styles.actions}>
+      <button className="btn-primary" disabled={busy} onClick={() => { setConfirm(false); setError(''); }}>Keep note</button>
+      <button className="btn-danger" disabled={busy} onClick={() => commit(true)}>{busy ? 'Deleting…' : 'Delete note'}</button>
+    </div>
+  </main>;
 
   const cancelled = note.kind === 'cancelled';
   const date = archive?.sessionDate || lesson?.date;
   const time = archive?.sessionTime || lesson?.time;
   const personal = note.originalText || note.acceptedTranscript || '';
-  return <div className="page-content">
+  const title = cancelled ? 'Cancelled Lesson Note' : 'Lesson Note';
+  const lessonDate = date && time && <>{formatDisplayDate(date)} · {formatDisplayTime(time)}</>;
+  if (editing) return <main className="page-content">
     {returnLink}
-    <h1 className="page-title">{cancelled ? 'Cancelled Lesson Note' : 'Lesson Note'}</h1>
-    {date && time && <p>{formatDisplayDate(date)} · {formatDisplayTime(time)}</p>}
-    {editing ? <form onSubmit={event => { event.preventDefault(); void commit(false); }}>
+    <h1 className="page-title">{title}</h1>
+    {lessonDate && <p className={styles.meta}>{lessonDate}</p>}
+    <form className={styles.editForm} onSubmit={event => { event.preventDefault(); void commit(false); }}>
       <div className="form-group"><label htmlFor="edit-note">{cancelled ? 'My notes (optional)' : 'Lesson notes'}</label>
         <textarea id="edit-note" value={text} onChange={e => { setText(e.target.value); setError(''); }} rows={5} disabled={busy} />
       </div>
@@ -136,31 +142,67 @@ function NoteContent({ noteId }: { noteId: string }) {
           <textarea id="edit-reminders" value={reminders} onChange={e => setReminders(e.target.value)} rows={2} disabled={busy} /></div>
       </>}
       {error && <p role="alert" className="field-error">{error}</p>}
-      <button type="submit" className="btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save changes'}</button>
-      <button type="button" className="btn-secondary" disabled={busy} onClick={() => { setEditing(false); setError(''); }}>Cancel</button>
-      <button type="button" className="btn-danger" disabled={busy} onClick={() => { setConfirm(true); setError(''); }}>Delete note</button>
-    </form> : <>
-      {(personal || cancelled) && <section><h2 className="section-title">{cancelled ? 'My notes' : 'Lesson notes'}</h2>
-        <p style={{ whiteSpace: 'pre-wrap' }}>{personal || 'No personal notes.'}</p></section>}
-      {!cancelled && (note.practiceTopics || note.coachReminders) && <section>
-        <h2 className="section-title">AI summary</h2>
-        {note.practiceTopics && <><h3>Practice topics</h3><p style={{whiteSpace:'pre-wrap'}}>{note.practiceTopics}</p></>}
-        {note.coachReminders && <><h3>Coach reminders</h3><p style={{whiteSpace:'pre-wrap'}}>{note.coachReminders}</p></>}
-      </section>}
-      <section><h2 className="section-title">Questions for my coach</h2>
-        {questions.length ? questions.map(q => <div key={q.questionId} className="card"><p>{q.wording}</p>
-          <span className={'status-badge status-' + q.status}>{q.status === 'open' ? 'Open' : 'Resolved'}</span></div>) : <p>No saved questions.</p>}
-      </section>
-      {error && <p role="alert" className="field-error">{error}</p>}
-      <div style={{marginTop:16}}>
-        <button className="btn-secondary" onClick={() => edit(note)}>Edit</button>
-        {!cancelled && <>
-          <Link href={withReturn('/questions?sourceNoteId=' + encodeURIComponent(noteId), path)} className="btn-secondary">Coach questions</Link>
-          <Link href={withReturn('/notes/' + encodeURIComponent(noteId) + '/concept', path)} className="btn-secondary">Find related concepts</Link>
-        </>}
+      <div className={styles.actions}>
+        <button type="submit" className="btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save changes'}</button>
+        <button type="button" className="btn-secondary" disabled={busy} onClick={() => { setEditing(false); setError(''); }}>Cancel</button>
+        <button type="button" className="btn-danger" disabled={busy} onClick={() => { setConfirm(true); setError(''); }}>Delete note</button>
       </div>
-    </>}
-  </div>;
+    </form>
+  </main>;
+
+  return <main className="page-content pilot-screen pilot-detail">
+    <div className="pilot-masthead">
+      <PilotWordmark />
+      {returnLink}
+    </div>
+    <header className="pilot-heading">
+      <h1 className="page-title">{title}</h1>
+      {lessonDate && <p className="pilot-meta">
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="3.5" y="5" width="17" height="16" rx="2" /><path d="M7.5 3v4m9-4v4M3.5 10h17" />
+        </svg>
+        <span>{lessonDate}</span>
+      </p>}
+    </header>
+
+    {(personal || cancelled) && <section className="pilot-section pilot-personal">
+      <h2 className="section-title">{cancelled ? 'My notes' : 'Lesson notes'}
+        <svg aria-hidden="true" width="54" height="28" viewBox="0 0 54 28" fill="none" stroke="currentColor">
+          <path d="M1 1h52v26H1z M1 3.5h52m-52 21h52M4.5 1v26m45-26v26M19 1v26m16-26v26M27 0v28M1 14h18m16 0h18" />
+        </svg>
+      </h2>
+      <p className="pilot-note-text">{personal || 'No personal notes.'}</p>
+    </section>}
+
+    {!cancelled && (note.practiceTopics || note.coachReminders) && <section className="pilot-section pilot-summary">
+      <h2 className="section-title">AI summary</h2>
+      {note.practiceTopics && <div className="card pilot-card">
+        <h3>Practice topics</h3>
+        <p className="pilot-note-text">{note.practiceTopics}</p>
+      </div>}
+      <div className="card pilot-card">
+        <h3>Coach reminders</h3>
+        <p className="pilot-note-text">{note.coachReminders || 'No reminders saved.'}</p>
+      </div>
+    </section>}
+
+    {!cancelled && <Link href={withReturn('/notes/' + encodeURIComponent(noteId) + '/concept', path)} className="btn-primary pilot-concept">
+      Find related concepts
+    </Link>}
+
+    <section className="pilot-section pilot-questions">
+      <h2 className="section-title">Questions for my coach</h2>
+      {questions.length ? questions.map(q => <div key={q.questionId} className="card pilot-card pilot-question">
+        <p>{q.wording}</p>
+        <span className={'pilot-status status-' + q.status}>{q.status === 'open' ? 'Open' : 'Resolved'}</span>
+      </div>) : <p>No saved questions.</p>}
+    </section>
+    {error && <p role="alert" className="field-error">{error}</p>}
+    <div className="pilot-detail-actions">
+      <button className="btn-secondary" onClick={() => edit(note)}>Edit</button>
+      {!cancelled && <Link href={withReturn('/questions?sourceNoteId=' + encodeURIComponent(noteId), path)} className="btn-secondary">Coach questions</Link>}
+    </div>
+  </main>;
 }
 
 export default function NoteDetailPage() {

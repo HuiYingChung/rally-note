@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { safeReturn, withReturn } = require('../src/lib/navigation');
+const { safeReturn, withReturn, retryFailedPage } = require('../src/lib/navigation');
 const summary = require('../src/app/api/notes/summarize/route');
 const voice = require('../src/app/api/voice/transcribe/route');
 const { MAX_NOTE_CHARS } = require('../src/lib/captureLimits');
@@ -13,6 +13,14 @@ test('nested navigation preserves both the original topic and its note', () => {
   assert.equal(previous(concept), note);
   assert.equal(previous(previous(concept)), topic);
   for (const input of ['javascript:alert(1)', '//outside.example', '/api/questions/suggest', '/notes/../../outside']) assert.equal(safeReturn(input, '/calendar'), '/calendar');
+});
+test('a server error retries with a new document, and a client error resets its boundary', () => {
+  const attempts = [];
+  const reset = () => attempts.push('reset');
+  const reload = () => attempts.push('reload');
+  retryFailedPage({ digest: 'server-digest' }, reset, reload);
+  retryFailedPage({}, reset, reload);
+  assert.deepEqual(attempts, ['reload', 'reset']);
 });
 test('summary fixture separates two original observations and quotes only supplied wording', async () => {
   const text = 'We practiced net shots. My coach asked me to soften my grip.';
@@ -29,8 +37,9 @@ test('voice endpoint requires audio, preserves the fixture distinction, and boun
   assert.equal((await send(new FormData())).status, 400);
   assert.equal((await send('word', {'content-type':'text/plain'})).status, 415);
   assert.equal((await send('x', {'content-type':'audio/webm','content-length':'1000000000'})).status, 413);
+  const { pcmClip } = require('./audio-fixtures.cjs');
   const form = new FormData();
-  form.set('audio', new Blob([new Uint8Array([1,2])], {type:'audio/webm;codecs=opus'}), 'recording.webm');
+  form.set('audio', new Blob([pcmClip(1)], { type: 'audio/wav' }), 'recording.wav');
   const response = await send(form);
   assert.equal(response.status, 200);
   assert.equal((await response.json()).fixture, true);

@@ -1,5 +1,7 @@
 // Core TypeScript types for RallyNote
 
+import type { CardGuidance } from './card-guidance';
+
 export type LessonStatus = 'scheduled' | 'completed' | 'cancelled';
 export type NoteKind = 'regular' | 'cancelled';
 export type QuestionStatus = 'open' | 'resolved';
@@ -58,7 +60,9 @@ export interface Cancellation {
   archiveNoteId?: string;
 }
 
-export interface TeachingCard {
+/** Older IndexedDB cards predate the Phase 3 teaching metadata. */
+export interface TeachingCard extends Partial<CardGuidance> {
+  licenseUrl?: string;
   id: string;
   title: string;
   aliases: string[];
@@ -70,6 +74,7 @@ export interface TeachingCard {
   license: string;
   attribution: string;
   adaptationNote?: string;
+  furtherReadingTitle?: string;
   furtherReadingUrl?: string;
   contentVersion: string;
   reviewDate: string;

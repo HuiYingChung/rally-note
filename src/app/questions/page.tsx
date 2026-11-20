@@ -90,7 +90,7 @@ function QuestionsContent() {
           <h2 className="section-title" id={'group-' + status}>{status === 'open' ? 'Open' : 'Resolved'} ({items.length})</h2>
           {items.length === 0 && <p>No {status} questions.</p>}
           {items.map(q => <article key={q.id} className={'card ' + styles.row}>
-            <p>{q.wording}</p>
+            <h3>{q.wording}</h3>
             {q.sourceLesson && <p className={styles.source}>{formatDisplayDate(q.sourceLesson.date)} · {formatDisplayTime(q.sourceLesson.time)}</p>}
             <div role="group" aria-label={'Status for ' + q.wording} className={styles.selector}>
               {(['open', 'resolved'] as QuestionStatus[]).map(option =>

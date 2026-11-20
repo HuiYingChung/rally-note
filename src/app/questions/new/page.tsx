@@ -5,12 +5,14 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { getAllLessons, getLesson, getNote } from '@/lib/db';
 import { formatDisplayDate, formatDisplayTime, lessonStartMs, now } from '@/lib/clock';
 import { safeReturn, withReturn } from '@/lib/navigation';
+import { requestPageAi } from '@/lib/page-ai-request';
 import { saveCoachQuestion } from '@/lib/question-store';
+import WrappingSelect from '@/components/WrappingSelect';
 import type { Lesson, LessonNote } from '@/lib/types';
 import styles from '../questions.module.css';
 
 const personalSuggestion = 'When should I start my split step as my opponent hits?';
-type Citation = { title: string; sourceUrl: string; license?: string; licenseUrl?: string; attribution?: string };
+type Citation = { title: string; sourceUrl: string; section?: string; adaptationNote?: string; license?: string; licenseUrl?: string; attribution?: string };
 type SourceResult = { outcome: 'supported'; answer: string; citations: Citation[] } | { outcome: 'insufficient_evidence' };
 type Draft = { id: string; wording: string; targetLessonId: string; checked?: { wording: string; result: SourceResult } };
 type Context = { source?: LessonNote; lesson?: Lesson; targets: Lesson[] };
@@ -67,6 +69,10 @@ function QuestionForm({ sourceId, from, fromConcept, checkingView, formUrl, sour
   const [context, setContext] = useState<Context | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [suggestion, setSuggestion] = useState('');
+  const [suggestionError, setSuggestionError] = useState('');
+  const [suggestionRetry, setSuggestionRetry] = useState(0);
+  const [showSuggestion, setShowSuggestion] = useState(false);
+  const retryRequested = useRef(false);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
   const key = 'rally-note:question-draft:' + JSON.stringify([sourceId, from]);
@@ -80,13 +86,8 @@ function QuestionForm({ sourceId, from, fromConcept, checkingView, formUrl, sour
         const c = await getContext(sourceId);
         if (abort.signal.aborted) return;
         const saved = loadDraft(key) || { id: crypto.randomUUID(), wording: '', targetLessonId: c.targets[0]?.id || '' };
+        setShowSuggestion(!saved.wording.trim());
         setContext(c); setDraft(saved); remember(key, saved); setError('');
-        if (c.source) {
-          try {
-            const data = await requestJson('/api/questions/suggest', { text: c.source.originalText || c.source.acceptedTranscript || '', topicIds: c.source.topicIds }, abort.signal);
-            if (!abort.signal.aborted && typeof data.suggestion === 'string') setSuggestion(data.suggestion);
-          } catch { /* Typing and saving do not require a suggestion. */ }
-        } else setSuggestion(personalSuggestion);
       } catch (e) {
         if (!abort.signal.aborted) setError(e instanceof Error ? e.message : 'Could not load this question form.');
       }
@@ -94,6 +95,24 @@ function QuestionForm({ sourceId, from, fromConcept, checkingView, formUrl, sour
     void load();
     return () => { active.current = false; abort.abort(); checkRequest.current?.abort(); };
   }, [sourceId, key, attempt]);
+
+  const source = context?.source;
+  useEffect(() => {
+    if (!showSuggestion || checkingView || (!source && contextual)) return;
+    if (!source) { setSuggestion(personalSuggestion); return; }
+    const controller = new AbortController();
+    setSuggestionError('');
+    const retry = retryRequested.current;
+    retryRequested.current = false;
+    void requestPageAi<{ suggestion: string }>('/api/questions/suggest', {
+      text: source.originalText || source.acceptedTranscript || '', topicIds: source.topicIds,
+    }, controller.signal, retry).then(result => {
+      if (!controller.signal.aborted) setSuggestion(result.suggestion);
+    }).catch(cause => {
+      if (!controller.signal.aborted) setSuggestionError(cause instanceof Error ? cause.message : 'Could not suggest a question.');
+    });
+    return () => controller.abort();
+  }, [source, suggestionRetry, contextual, checkingView, showSuggestion]);
 
   function update(next: Draft) {
     remember(key, next); setDraft(next); setError('');
@@ -162,13 +181,17 @@ function QuestionForm({ sourceId, from, fromConcept, checkingView, formUrl, sour
       <button className="back-link" onClick={backToDraft}>Back to Coach Question</button>
       <h1 className="page-title">Source Check</h1>
       {checked ? <>
-        <p className="section-title">Your question</p><p>{checked.wording}</p>
-        {context.lesson && <p className={styles.source}>{lessonLabel(context.lesson)}</p>}
+        <section className={styles.questionContext}>
+          <h2 className="section-title">Your question</h2>
+          <p>{checked.wording}</p>
+          {context.lesson && <p className={styles.source}>{lessonLabel(context.lesson)}</p>}
+        </section>
         {checked.result.outcome === 'supported' ? <>
           <h2 className="section-title">Source answer</h2><p>{checked.result.answer}</p>
-          {checked.result.citations.map(c => <div className="card" key={c.sourceUrl}>
-            {httpsLink(c.sourceUrl) ? <a className="btn-link" href={httpsLink(c.sourceUrl)} target="_blank" rel="noopener noreferrer">{c.title}</a> : <p>{c.title}</p>}
+          {checked.result.citations.map(c => <div className={'card ' + styles.citation} key={c.sourceUrl}>
+            {httpsLink(c.sourceUrl) ? <a className="btn-link" href={httpsLink(c.sourceUrl)} target="_blank" rel="noopener noreferrer">{[c.title, c.section].filter(Boolean).join(' · ')}</a> : <p>{c.title}</p>}
             {c.attribution && <p>{c.attribution}</p>}
+            {c.adaptationNote && <p>{c.adaptationNote}</p>}
             {c.license && (httpsLink(c.licenseUrl) ? <a className="btn-link" href={httpsLink(c.licenseUrl)} target="_blank" rel="noopener noreferrer">{c.license}</a> : <p>{c.license}</p>)}
           </div>)}
         </> : <>
@@ -182,8 +205,8 @@ function QuestionForm({ sourceId, from, fromConcept, checkingView, formUrl, sour
   return <main className="page-content">
     <button type="button" className="back-link" onClick={discard} disabled={!!pending}>Back to {contextual ? (fromConcept ? 'Related Concept' : 'Lesson Note') : 'Questions'}</button>
     <h1 className="page-title">{contextual ? 'Coach Question' : 'Add a question'}</h1>
-    {context.lesson && <><p className="section-title">From your lesson</p><p>{lessonLabel(context.lesson)}</p></>}
-    <form onSubmit={e => { e.preventDefault(); void submit('save'); }}>
+    {context.lesson && <section><h2 className="section-title">From your lesson</h2><p className={styles.source}>{lessonLabel(context.lesson)}</p></section>}
+    <form className={styles.questionForm} onSubmit={e => { e.preventDefault(); void submit('save'); }}>
       <div className="form-group">
         <label htmlFor="coach-wording">Question for my coach</label>
         <div className={styles.inputWrap}>
@@ -195,19 +218,25 @@ function QuestionForm({ sourceId, from, fromConcept, checkingView, formUrl, sour
             aria-label={'Use suggestion: ' + suggestion} onClick={acceptSuggestion}>{suggestion}</button>}
         </div>
       </div>
+      {suggestionError && <div role="status">
+        <p>Question suggestion unavailable. {suggestionError} You can still write and save your question.</p>
+        <button type="button" className="btn-link" disabled={!!pending} onClick={() => { retryRequested.current = true; setSuggestionRetry(n => n + 1); }}>Retry suggestion</button>
+      </div>}
       {contextual && <div className="form-group">
         <label htmlFor="target-lesson">Save for</label>
-        <select id="target-lesson" value={draft.targetLessonId} disabled={!!pending}
-          onChange={e => update({ ...draft, targetLessonId: e.target.value })}>
-          <option value="">Unassigned</option>
-          {unavailable && <option value={draft.targetLessonId} disabled>Previously selected lesson is unavailable</option>}
-          {context.targets.map(l => <option key={l.id} value={l.id}>{lessonLabel(l)}</option>)}
-        </select>
+        <WrappingSelect id="target-lesson" value={draft.targetLessonId} disabled={!!pending}
+          onChange={targetLessonId => update({ ...draft, targetLessonId })} options={[
+            { value: '', label: 'Unassigned' },
+            ...(unavailable ? [{ value: draft.targetLessonId, label: 'Previously selected lesson is unavailable', disabled: true }] : []),
+            ...context.targets.map(lesson => ({ value: lesson.id, label: lessonLabel(lesson) })),
+          ]} />
       </div>}
       {error && <p className="field-error" role="alert">{error}</p>}
-      {contextual && <button type="button" className="btn-secondary" disabled={!!pending} onClick={() => void submit('check')}>{pending === 'check' ? 'Checking…' : 'Check for a source'}</button>}
-      <button type="submit" className="btn-primary" disabled={!!pending}>{pending === 'save' ? 'Saving…' : 'Save question'}</button>
-      <button type="button" className="btn-secondary" onClick={discard} disabled={!!pending}>Cancel</button>
+      <div className="action-stack">
+        {contextual && <button type="button" className="btn-secondary" disabled={!!pending} onClick={() => void submit('check')}>{pending === 'check' ? 'Checking…' : 'Check for a source'}</button>}
+        <button type="submit" className="btn-primary" disabled={!!pending}>{pending === 'save' ? 'Saving…' : 'Save question'}</button>
+        <button type="button" className="btn-secondary" onClick={discard} disabled={!!pending}>Cancel</button>
+      </div>
     </form>
   </main>;
 }

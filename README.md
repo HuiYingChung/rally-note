@@ -9,7 +9,17 @@ npm run dev
 
 Open [RallyNote locally](http://localhost:3000/calendar). The journal stores its data in IndexedDB in the current browser and origin. Keep using the same local address and browser to revisit your journal.
 
-Phase 1 uses deterministic local API fixtures. A real microphone recording can exercise capture and review. The transcription fixture returns a fixed sentence. Live IBM integration belongs to Phase 2.
+Phase 2 defaults to `APP_AI_MODE=fixture`. A real microphone recording exercises capture and review, and the fixture returns a fixed transcript. Fixture actions make zero IBM requests.
+
+## Local live checks
+
+Fill in the server-only `WATSONX_*` settings and the Speech to Text API key and full instance URL from your IBM project. Choose a chat model enabled for the same region and project. `IBM_STT_MODEL` is optional. Set `APP_AI_MODE=live` and `APP_RATE_PROFILE=local` in `.env.local`, then run `npm run dev:local` and open `http://127.0.0.1:3000/calendar`. This loopback launcher enables the local allowance of 20 attempts per rolling minute and 120 per rolling 24 hours. Local quota survives restarts in `.data/ibm-quota.sqlite`. Browser storage belongs to the origin, so use the same hostname each time.
+
+## Public trial budget
+
+Public live mode shares five attempts per rolling minute and 30 per rolling 24 hours across all learners, routes and instances. Production and shared previews using the same IBM budget must use the same durable, non-evicting Redis primary. Configure its HTTPS REST endpoint and read/write token in `RATE_REDIS_REST_URL` and `RATE_REDIS_REST_TOKEN`. An admitted provider request uses one slot even if IBM returns an error. When the shared store cannot confirm a reservation, the service returns HTTP 503. An exhausted window returns HTTP 429 with the wait time. Setting either limit to zero disables live operations.
+
+Recording a voice note (up to one minute) uses one transcription. Requesting its summary uses a second call. Typing, editing the transcript and saving the note are local. Opening a related concept, preparing a question suggestion, checking a source or viewing a lesson brief may each use one additional call when the input has no reusable result. An unchanged successful result can be reused for the same learner. The journal keeps manual saving available when a provider is unavailable or the trial budget has run out.
 
 ## Reproduce the wireframes
 
@@ -24,6 +34,8 @@ npm run build
 ```
 
 For the optional browser check, run a local server with the reference clock and fixture mode. In a second terminal run `node tests/browser-smoke.cjs http://127.0.0.1:3000`. The script opens an isolated Chromium profile. Set `CHROME_PATH` to a local Chrome executable if automatic discovery needs help.
+
+To check the one-minute cutoff with a browser-generated tone and a mock transcription, run `node tests/browser-recording.cjs`. It starts its own loopback test server and isolated Chromium profile. To check manual saving at the limit, start a local live server with the reference clock and `RATE_LOCAL_PER_MINUTE=0`, then run `node tests/browser-smoke.cjs http://127.0.0.1:3000 --quota`.
 
 ## Bob execution records
 

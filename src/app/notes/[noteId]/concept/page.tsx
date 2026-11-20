@@ -1,12 +1,13 @@
 'use client';
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useParams, usePathname, useSearchParams } from 'next/navigation';
 import { getNote, getLesson } from '@/lib/db';
 import type { LessonNote, Lesson } from '@/lib/types';
-import type { relatedConcept } from '@/lib/knowledge';
+import { relatedCards, conceptFromCard } from '@/lib/knowledge';
 import { formatDisplayDate, formatDisplayTime } from '@/lib/clock';
 import { safeReturn, withReturn } from '@/lib/navigation';
+import styles from '../../note-layout.module.css';
 
 function Concept() {
   const { noteId } = useParams<{ noteId: string }>();
@@ -15,69 +16,62 @@ function Concept() {
   const current = path + (params.size ? '?' + params.toString() : '');
   const parent = safeReturn(params.get('from'), '/notes/' + encodeURIComponent(noteId));
   const fromBrief = /^\/lessons\/[^/]+\/brief(?:\?|$)/.test(parent);
-  const [note, setNote] = useState<LessonNote>();
+  const [note, setNote] = useState<LessonNote | null>();
   const [lesson, setLesson] = useState<Lesson>();
-  const [result, setResult] = useState<ReturnType<typeof relatedConcept>>();
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(true);
+  const [error, setError] = useState(false);
   const [revision, setRevision] = useState(0);
+  const [cardIndex, setCardIndex] = useState(0);
 
   useEffect(() => {
-    const controller = new AbortController();
+    let active = true;
+    setNote(undefined); setLesson(undefined); setError(false); setCardIndex(0);
     async function load() {
-      setBusy(true); setError(''); setResult(undefined); setNote(undefined); setLesson(undefined);
-      try {
-        const source = await getNote(noteId);
-        if (!source) throw new Error('This lesson note is no longer available.');
-        const booking = await getLesson(source.lessonId);
-        if (controller.signal.aborted) return;
-        setNote(source); setLesson(booking);
-        const response = await fetch('/api/knowledge/related', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
-          body: JSON.stringify({ text: source.originalText, topicIds: source.topicIds }),
-        });
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.error?.message || 'Could not search the teaching library.');
-        if (data.outcome !== 'no_match' && !(data.outcome === 'match' && Array.isArray(data.citations) && data.citations[0])) {
-          throw new Error('The teaching library returned an incomplete result.');
-        }
-        if (!controller.signal.aborted) setResult(data);
-      } catch (cause) {
-        if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Could not look up this lesson.');
-      } finally {
-        if (!controller.signal.aborted) setBusy(false);
+      const source = await getNote(noteId);
+      const booking = source ? await getLesson(source.lessonId) : undefined;
+      if (active) {
+        setNote(source ?? null);
+        setLesson(booking);
       }
     }
-    void load();
-    return () => controller.abort();
+    void load().catch(() => { if (active) setError(true); });
+    return () => { active = false; };
   }, [noteId, revision]);
 
-  const reference = result?.outcome === 'match' ? result.citations[0] : undefined;
+  const cards = useMemo(() => note ? relatedCards(note.originalText || note.acceptedTranscript || '', note.topicIds) : [], [note]);
+  const result = cards[cardIndex] && conceptFromCard(cards[cardIndex]);
+  const reference = result?.citations[0];
   return <main className="page-content">
     <Link href={parent} className="back-link">{fromBrief ? 'Back to Next Lesson Brief' : 'Back to Lesson Note'}</Link>
     <h1 className="page-title">Related Concept</h1>
-    {note && <section className="card"><h2 className="section-title">From your lesson note</h2>
-      {lesson && <p>{formatDisplayDate(lesson.date)} · {formatDisplayTime(lesson.time)}</p>}
-      <p>{note.originalText}</p>
+    {note && <section className={styles.excerpt}><h2 className="section-title">From your lesson note</h2>
+      {lesson && <p className={styles.meta}>{formatDisplayDate(lesson.date)} · {formatDisplayTime(lesson.time)}</p>}
+      <p className={styles.prose}>{note.originalText || note.acceptedTranscript}</p>
     </section>}
-    {busy && <p role="status">Searching the teaching library…</p>}
-    {error && <div role="alert"><p className="field-error">{error}</p>
+    {note === undefined && !error && <p role="status">Loading your lesson note…</p>}
+    {note === null && <p role="alert">This lesson note is no longer available.</p>}
+    {error && <div role="alert"><p className="field-error">Could not load your lesson note.</p>
       <button className="btn-secondary" onClick={() => setRevision(r => r + 1)}>Retry</button></div>}
-    {result?.outcome === 'no_match' && <p className="empty-state">No matching concept in the teaching library.</p>}
-    {result?.outcome === 'match' && reference && <>
-      <section className="card">
-        <h2 className="section-title">{result.title}</h2>
-        <p>{result.explanation}</p>
+    {note && cards.length === 0 && <p className="empty-state">No matching concept in the teaching library.</p>}
+    {result && reference && <section className="card">
+      {cards.length > 1 && <nav className={styles.cardNav} aria-label="Related teaching cards">
+        <button type="button" className="btn-link" disabled={cardIndex === 0} onClick={() => setCardIndex(i => i - 1)}>Previous card</button>
+        <span aria-live="polite"> Card {cardIndex + 1} of {cards.length} </span>
+        <button type="button" className="btn-link" disabled={cardIndex + 1 >= cards.length} onClick={() => setCardIndex(i => i + 1)}>Next card</button>
+      </nav>}
+      <h2 className="section-title">{result.title}</h2>
+      <p>{result.explanation}</p>
+      <footer className={styles.reference}>
+        <a href={reference.sourceUrl} target="_blank" rel="noopener noreferrer">{reference.title} · {reference.section}</a>
         <p>{reference.attribution}</p>
-        <p><a href={reference.licenseUrl} target="_blank" rel="noopener noreferrer">{reference.license}</a> · wording adapted</p>
-        <p><a href={reference.sourceUrl} target="_blank" rel="noopener noreferrer">Read UGA source</a></p>
-        {result.furtherReadingUrl && <p><a href={result.furtherReadingUrl} target="_blank" rel="noopener noreferrer">BWF further reading</a></p>}
-      </section>
-      <Link className="btn-primary" href={withReturn('/questions/new?sourceNoteId=' + encodeURIComponent(noteId) + '&fromConcept=1', current)}>Prepare a coach question</Link>
-    </>}
+        {reference.adaptationNote && <p>{reference.adaptationNote}</p>}
+        <a href={reference.licenseUrl} target="_blank" rel="noopener noreferrer">{reference.license}</a>
+        {result.furtherReadingUrl && <a href={result.furtherReadingUrl} target="_blank" rel="noopener noreferrer">{result.furtherReadingTitle || 'Further reading'}</a>}
+      </footer>
+    </section>}
+    {note && <Link className="btn-primary" href={withReturn('/questions/new?sourceNoteId=' + encodeURIComponent(noteId) + '&fromConcept=1', current)}>Prepare a coach question</Link>}
   </main>;
 }
 
 export default function RelatedConceptPage() {
-  return <Suspense fallback={<p>Loading…</p>}><Concept /></Suspense>;
+  return <Suspense fallback={<p className="page-content">Loading…</p>}><Concept /></Suspense>;
 }

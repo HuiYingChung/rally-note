@@ -64,7 +64,7 @@ function NewLessonForm() {
   }
 
   return (
-    <div className="page-content">
+    <main className="page-content">
       <Link href={origin} className="back-link">{returnLabel(origin)}</Link>
       <h1 className="page-title">Create New Lesson Plan</h1>
       <form onSubmit={handleSubmit} noValidate>
@@ -93,14 +93,12 @@ function NewLessonForm() {
           <textarea id="planNotes" value={planNotes} onChange={e => setPlanNotes(e.target.value)} rows={3} placeholder="Any focus or goals for this lesson…" />
         </div>
         {field("form")}
-        <button type="submit" className="btn-primary" disabled={saving}>
-          {saving ? 'Saving…' : 'Save plan'}
-        </button>
-        <Link href={origin} className="btn-secondary" style={{ display: 'block', textDecoration: 'none', textAlign: 'center' }}>
-          Cancel
-        </Link>
+        <div className="action-stack">
+          <button type="submit" className="btn-primary" disabled={saving}>{saving ? 'Saving…' : 'Save plan'}</button>
+          <Link href={origin} className="btn-secondary">Cancel</Link>
+        </div>
       </form>
-    </div>
+    </main>
   );
 }
 

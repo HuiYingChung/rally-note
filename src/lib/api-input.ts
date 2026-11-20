@@ -41,13 +41,6 @@ export async function readJsonObject(request: Request, maxBytes = 256 * 1024): P
   }
 }
 
-export function apiError(error: unknown): Response {
-  if (error instanceof ApiInputError) {
-    return Response.json({error: {code: error.status === 413 ? 'TOO_LARGE' : 'INVALID_INPUT', message: error.message, retryable: false}}, {status: error.status});
-  }
-  return Response.json({error: {code: 'SERVER_ERROR', message: 'Please try again.', retryable: true}}, {status: 500});
-}
-
 export function serviceUnavailable(): Response {
   return Response.json({error: {code: 'NOT_CONFIGURED', message: 'The live provider is not configured.', retryable: false}}, {status: 503});
 }

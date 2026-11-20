@@ -1,0 +1,46 @@
+.dateHeading {
+  font-size: 1.25rem;
+  line-height: 1.25;
+  font-weight: 600;
+  letter-spacing: -.025em;
+}
+
+.dateHeading + p, .dateHeading + strong { margin-top: .35rem; }
+.filterGroup { margin: 1rem 0 1.35rem; }
+.meta { font-size: .9375rem; }
+.editForm { margin-top: 1.25rem; }
+.actions { display: grid; gap: .5rem; margin-top: 1.1rem; }
+.actions :is(a, button) { margin: 0; }
+
+.excerpt {
+  margin: 1rem 0 1.5rem;
+  padding: 1rem 1.15rem;
+  background: var(--court);
+  color: var(--paper);
+}
+.excerpt h2 { color: inherit; margin: 0 0 .5rem; }
+.excerpt .meta { margin-bottom: .5rem; }
+.prose { white-space: pre-wrap; overflow-wrap: anywhere; }
+.cardNav { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem 1rem; }
+.cardNav span { font-size: .9375rem; }
+.reference {
+  display: grid;
+  gap: .35rem;
+  margin-top: 1rem;
+  font-size: .9375rem;
+  overflow-wrap: anywhere;
+}
+.reference a { color: inherit; text-decoration: underline; text-underline-offset: .2em; }
+.reference a:focus-visible { outline: 3px solid var(--court); outline-offset: 2px; }
+.topicNote { display: grid; gap: .5rem; }
+.recordingTimer {
+  margin: 1.25rem 0;
+  padding: 1rem 1.15rem;
+  color: var(--paper);
+  background: var(--court);
+  font-size: 1.25rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.reviewFields { margin-top: 1.25rem; }
+.reviewFields > label { font-size: 1.25rem; line-height: 1.25; }

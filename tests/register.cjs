@@ -9,6 +9,10 @@ const resolve = Module._resolveFilename;
 Module._resolveFilename = function (name, ...args) {
   return resolve.call(this, name.startsWith('@/') ? path.join(source, name.slice(2)) : name, ...args);
 };
+// Component behavior tests run in Node. The production browser suite loads the real stylesheets.
+require.extensions['.module.css'] = function (mod) {
+  mod.exports = {};
+};
 for (const ext of ['.ts', '.tsx']) {
   require.extensions[ext] = function (mod, file) {
     const output = ts.transpileModule(fs.readFileSync(file, 'utf8'), {

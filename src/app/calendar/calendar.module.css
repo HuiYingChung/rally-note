@@ -1,0 +1,48 @@
+.month, .monthControls, .legend, .legend > span {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.month { justify-content: space-between; gap: .5rem; margin-block: 1rem .6rem; }
+.month h2 { margin: 0; }
+.monthControls { gap: .35rem; }
+.monthControls button { width: auto; margin: 0; padding-inline: .8rem; }
+.grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .125rem; }
+.weekday { padding-block: .3rem; text-align: center; font-size: .9375rem; font-weight: 600; }
+
+.grid .day {
+  display: grid;
+  place-content: center;
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: .2rem 0;
+  border: 1px solid var(--court);
+  border-radius: 50px;
+  background: var(--court);
+  color: var(--paper);
+  line-height: 1.15;
+  font-size: 1rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.grid .day:disabled {
+  border: 1px solid transparent;
+  background: var(--paper);
+  color: var(--court);
+  text-decoration: none;
+  font-weight: 400;
+  opacity: 1;
+  cursor: default;
+}
+
+.grid .day[aria-current="date"] { border-color: var(--court); text-decoration: underline; text-underline-offset: .12em; }
+.markers { display: flex; justify-content: center; gap: .15rem; min-height: .35rem; margin-top: .12rem; }
+.lessonMark, .noteMark { display: inline-block; width: .36rem; height: .36rem; }
+.lessonMark { border-radius: 50%; background: currentColor; }
+.noteMark { border: 1px solid currentColor; }
+.legend { gap: .3rem 1rem; margin: .7rem 0 1.4rem; font-size: .9375rem; }
+.legend > span { gap: .4rem; }
+.legend i { width: .5rem; height: .5rem; }

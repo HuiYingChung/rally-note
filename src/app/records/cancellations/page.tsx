@@ -28,19 +28,19 @@ function History() {
     }).catch(() => { if (active) setError(true); });
     return () => { active = false; };
   }, []);
-  return <div className="page-content">
+  return <main className="page-content">
     <Link href={back} className="back-link">{returnLabel(back)}</Link>
     <h1 className="page-title">Cancellation History</h1>
     {error ? <p className="field-error" role="alert">Cancellation history could not be loaded. Reload to try again.</p> :
       !events ? <p>Loading…</p> : !events.length ? <p className="empty-state">No cancellations recorded.</p> :
       events.map(({event, hasLesson, noteId}) => <article key={event.id} className="card">
-        <p><strong>{formatDisplayDate(event.sessionDate)} · {formatDisplayTime(event.sessionTime)}</strong></p>
-        <p>Cancelled on {new Date(event.cancelledAt).toLocaleDateString('en-US', {month:'short', day:'numeric', year:'numeric'})}</p>
+        <h2 className="card-title">{formatDisplayDate(event.sessionDate)} · {formatDisplayTime(event.sessionTime)}</h2>
+        <p className="meta">Cancelled on {new Date(event.cancelledAt).toLocaleDateString('en-US', {month:'short', day:'numeric', year:'numeric'})}</p>
         {event.reason && <p>{event.reason}</p>}
         {hasLesson && <p><Link className="btn-link" href={withReturn('/lessons/' + encodeURIComponent(event.lessonId), path)}>View lesson record</Link></p>}
         {noteId && <p><Link className="btn-link" href={withReturn('/notes/' + encodeURIComponent(noteId), path)}>View cancellation note</Link></p>}
       </article>)}
-  </div>;
+  </main>;
 }
 
 export default function CancellationHistoryPage() {

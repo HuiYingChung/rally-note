@@ -8,6 +8,7 @@ import type { Lesson } from '@/lib/types';
 import { effectiveLessonStatus, formatDisplayDate, formatDisplayTime } from '@/lib/clock';
 import { useLessonClock } from '@/lib/useLessonClock';
 import { safeReturn } from '@/lib/navigation';
+import WrappingSelect from '@/components/WrappingSelect';
 
 function CancellationForm() {
   const { lessonId } = useParams<{ lessonId: string }>();
@@ -63,34 +64,34 @@ function CancellationForm() {
   const status = effectiveLessonStatus(lesson, at);
 
   return (
-    <div className="page-content">
+    <main className="page-content">
       <Link href={recordUrl} className="back-link">Back to Lesson Record</Link>
       <h1 className="page-title">Record Cancellation</h1>
-      <div className="card">
-        <p style={{ fontWeight: 600 }}>{formatDisplayDate(lesson.date)} · {formatDisplayTime(lesson.time)}</p>
-        <p style={{ color: '#57606a', fontSize: 13 }}>{lesson.coach} · {lesson.location}</p>
-      </div>
+      <section className="card">
+        <h2 className="card-title">{formatDisplayDate(lesson.date)} · {formatDisplayTime(lesson.time)}</h2>
+        <p className="meta">{lesson.coach} · {lesson.location}</p>
+      </section>
       {status === 'scheduled' ? (
         <>
           <div className="form-group">
             <label htmlFor="reason">Reason (optional)</label>
-            <select id="reason" value={reason} onChange={event => setReason(event.target.value)}>
-              <option value="">No specific reason</option>
-              <option value="Scheduling conflict">Scheduling conflict</option>
-            </select>
+            <WrappingSelect id="reason" value={reason} onChange={setReason} options={[
+              { value: '', label: 'No specific reason' },
+              { value: 'Scheduling conflict', label: 'Scheduling conflict' },
+            ]} />
           </div>
-          {error && <p role="alert">{error}</p>}
-          <button className="btn-danger" onClick={handleSave} disabled={saving}>
-            {saving ? 'Saving…' : 'Save cancellation'}
-          </button>
-          <Link href={recordUrl} className="btn-secondary" style={{ display: 'block', textDecoration: 'none', textAlign: 'center' }}>
-            Keep lesson
-          </Link>
+          {error && <p className="field-error" role="alert">{error}</p>}
+          <div className="action-stack">
+            <button className="btn-danger" onClick={handleSave} disabled={saving}>
+              {saving ? 'Saving…' : 'Save cancellation'}
+            </button>
+            <Link href={recordUrl} className="btn-secondary">Keep lesson</Link>
+          </div>
         </>
       ) : (
         <p>{status === 'cancelled' ? 'This lesson has already been cancelled.' : 'This lesson has already started.'}</p>
       )}
-    </div>
+    </main>
   );
 }
 

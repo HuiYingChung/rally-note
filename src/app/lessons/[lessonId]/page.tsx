@@ -43,7 +43,7 @@ function LessonDetail() {
   if (loadFailed || !lesson) return (
     <div className="page-content">
       <Link href={parent} className="back-link">{backLabel}</Link>
-      <p style={{ color: '#cf222e' }}>{loadFailed ? 'Could not load the lesson.' : 'Lesson not found.'}</p>
+      <p className="field-error" role="alert">{loadFailed ? 'Could not load the lesson.' : 'Lesson not found.'}</p>
     </div>
   );
 
@@ -51,39 +51,39 @@ function LessonDetail() {
   const statusClass = `status-badge status-${status}`;
 
   return (
-    <div className="page-content">
+    <main className="page-content">
       <Link href={parent} className="back-link">{backLabel}</Link>
       <h1 className="page-title">Lesson Record</h1>
 
-      <div className="card">
-        <p style={{ fontWeight: 700, fontSize: 17, marginBottom: 4 }}>
+      <section className="card feature-card">
+        <h2 className="card-title">
           {formatDisplayDate(lesson.date)} · {formatDisplayTime(lesson.time)}
-        </p>
-        <p style={{ color: '#57606a', marginBottom: 6 }}>{lesson.coach} · {lesson.location}</p>
+        </h2>
+        <p className="meta">{lesson.coach} · {lesson.location}</p>
         <span className={statusClass}>{status.charAt(0).toUpperCase() + status.slice(1)}</span>
         {lesson.planNotes && (
-          <p style={{ marginTop: 8, fontSize: 14 }}><strong>Plan notes:</strong> {lesson.planNotes}</p>
+          <p><strong>Plan notes:</strong> {lesson.planNotes}</p>
         )}
-      </div>
+      </section>
 
       {/* Actions based on status */}
       {status === 'scheduled' && (
-        <div>
-          <Link href={withReturn(`/lessons/${lessonId}/reschedule`, recordUrl)} className="btn-secondary" style={{ display: 'block', textDecoration: 'none', textAlign: 'center' }}>
+        <div className="action-stack">
+          <Link href={withReturn(`/lessons/${lessonId}/brief`, recordUrl)} className="btn-primary">
+            View practice focus and questions
+          </Link>
+          <Link href={withReturn(`/lessons/${lessonId}/reschedule`, recordUrl)} className="btn-secondary">
             Reschedule
           </Link>
-          <Link href={withReturn(`/lessons/${lessonId}/cancel`, recordUrl)} className="btn-secondary" style={{ display: 'block', textDecoration: 'none', textAlign: 'center' }}>
+          <Link href={withReturn(`/lessons/${lessonId}/cancel`, recordUrl)} className="btn-secondary">
             Record cancellation
-          </Link>
-          <Link href={withReturn(`/lessons/${lessonId}/brief`, recordUrl)} className="btn-primary" style={{ display: 'block', textDecoration: 'none', textAlign: 'center' }}>
-            View practice focus and questions
           </Link>
         </div>
       )}
 
       {status === 'completed' && (
-        <div>
-          <Link href={withReturn(`/notes/new?lessonId=${lessonId}`, recordUrl)} className="btn-primary" style={{ display: 'block', textDecoration: 'none', textAlign: 'center' }}>
+        <div className="action-stack">
+          <Link href={withReturn(`/notes/new?lessonId=${lessonId}`, recordUrl)} className="btn-primary">
             Add lesson note
           </Link>
         </div>
@@ -91,33 +91,33 @@ function LessonDetail() {
 
       {/* Notes */}
       {notes.length > 0 && (
-        <div>
-          <p className="section-title">Lesson notes</p>
+        <section>
+          <h2 className="section-title">Lesson notes</h2>
           {notes.map(n => (
             <Link key={n.id} href={withReturn(`/notes/${n.id}`, recordUrl)} className="note-row">
-              <p style={{ fontWeight: 600, fontSize: 14 }}>{n.practiceTopics || 'Note'}</p>
-              <p style={{ color: '#57606a', fontSize: 13 }}>{n.originalText.slice(0, 100)}{n.originalText.length > 100 ? '…' : ''}</p>
+              <h3 className="card-title">{n.practiceTopics || 'Note'}</h3>
+              <p>{n.originalText.slice(0, 100)}{n.originalText.length > 100 ? '…' : ''}</p>
             </Link>
           ))}
-        </div>
+        </section>
       )}
 
       {/* Cancellation info */}
       {status === 'cancelled' && cancellations.length > 0 && (
-        <div>
-          <p className="section-title">Cancellation</p>
+        <section>
+          <h2 className="section-title">Cancellation</h2>
           {cancellations.map(c => (
             <div key={c.id} className="card">
-              <p style={{ fontSize: 13 }}>Cancelled on {new Date(c.cancelledAt).toLocaleDateString()}</p>
-              {c.reason && <p style={{ fontSize: 13 }}>Reason: {c.reason}</p>}
+              <p className="meta">Cancelled on {new Date(c.cancelledAt).toLocaleDateString()}</p>
+              {c.reason && <p>Reason: {c.reason}</p>}
               {c.archiveNoteId && notes.some(n => n.id === c.archiveNoteId) && (
                 <Link href={withReturn(`/notes/${c.archiveNoteId}`, recordUrl)} className="btn-link">View cancellation note</Link>
               )}
             </div>
           ))}
-        </div>
+        </section>
       )}
-    </div>
+    </main>
   );
 }
 

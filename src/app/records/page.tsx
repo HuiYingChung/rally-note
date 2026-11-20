@@ -8,6 +8,8 @@ import { effectiveLessonStatus, formatDisplayDate, formatDisplayTime } from '@/l
 import { filterRecords, recordDateOptions, validDateFilter, validStatusFilter } from '@/lib/lesson-calendar';
 import { safeReturn, withReturn } from '@/lib/navigation';
 import { useLessonClock } from '@/lib/useLessonClock';
+import WrappingSelect from '@/components/WrappingSelect';
+import styles from './records.module.css';
 
 const STATUS_OPTIONS = [
   { value: '', label: 'All lessons' },
@@ -51,48 +53,47 @@ function RecordsContent() {
   const hasNotesOnDate = notes.some(n => dayIds.has(n.lessonId));
 
   return (
-    <div className="page-content">
+    <main className="page-content">
       {cameFromCalendar && <Link href={origin} className="back-link">Back to Calendar</Link>}
       <h1 className="page-title">Lesson Records</h1>
 
-      {/* Filters */}
-      <div className="form-group">
-        <label htmlFor="dateFilter">Date range</label>
-        <select id="dateFilter" value={dateFilter} onChange={e => router.replace(recordsUrl(e.target.value, statusFilter), {scroll: false})}>
-          {dateOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-        </select>
-      </div>
-      <div className="form-group">
-        <label htmlFor="statusFilter">Status</label>
-        <select id="statusFilter" value={statusFilter} onChange={e => router.replace(recordsUrl(dateFilter, e.target.value), {scroll: false})}>
-          {STATUS_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-        </select>
+      <div className={styles.filters}>
+        <div className="form-group">
+          <label htmlFor="dateFilter">Date range</label>
+          <WrappingSelect id="dateFilter" value={dateFilter} options={dateOptions}
+            onChange={date => router.replace(recordsUrl(date, statusFilter), {scroll: false})} />
+        </div>
+        <div className="form-group">
+          <label htmlFor="statusFilter">Status</label>
+          <WrappingSelect id="statusFilter" value={statusFilter} options={STATUS_OPTIONS}
+            onChange={status => router.replace(recordsUrl(dateFilter, status), {scroll: false})} />
+        </div>
       </div>
 
-      <div style={{ marginBottom: 8 }}>
+      <div className={styles.historyLinks}>
         <Link href={withReturn("/records/cancellations", currentUrl)} className="btn-link">View cancellation history</Link>
+        {hasNotesOnDate && <Link href={withReturn('/notes?date=' + dateFilter, currentUrl)} className="btn-link">View notes for this date</Link>}
       </div>
 
-      {hasNotesOnDate && <Link href={withReturn('/notes?date=' + dateFilter, currentUrl)} className="btn-link">View notes for this date</Link>}
       {error ? <p role="alert">Could not load your lesson records.</p> : loading ? (
         <p>Loading…</p>
       ) : filtered.length === 0 ? (
         <p className="empty-state">No lessons match these filters.</p>
       ) : (
         filtered.map(l => (
-          <div key={l.id} className="card" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between' }}>
-            <div style={{ flex: 1 }}>
-              <p style={{ fontWeight: 600, marginBottom: 2 }}>{formatDisplayDate(l.date)} · {formatDisplayTime(l.time)}</p>
-              <p style={{ color: '#57606a', fontSize: 13 }}>{l.coach} · {l.location}</p>
+          <article key={l.id} className={`card ${styles.record}`}>
+            <div className={styles.session}>
+              <h2 className="card-title">{formatDisplayDate(l.date)} · {formatDisplayTime(l.time)}</h2>
+              <p className="meta">{l.coach} · {l.location}</p>
               <span className={`status-badge status-${effectiveLessonStatus(l, at)}`}>{effectiveLessonStatus(l, at).replace(/^./, char => char.toUpperCase())}</span>
             </div>
-            <Link href={withReturn(`/lessons/${l.id}`, currentUrl)} className="btn-secondary" style={{ width: 'auto', padding: '6px 12px', marginLeft: 8, flexShrink: 0 }}>
+            <Link href={withReturn(`/lessons/${l.id}`, currentUrl)} className="btn-secondary">
               View
             </Link>
-          </div>
+          </article>
         ))
       )}
-    </div>
+    </main>
   );
 }
 

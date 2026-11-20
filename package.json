@@ -4,6 +4,7 @@
   "description": "RallyNote — badminton lesson journal",
   "scripts": {
     "dev": "next dev",
+    "dev:local": "node scripts/dev-local.cjs",
     "build": "next build",
     "start": "next start",
     "lint": "next lint",

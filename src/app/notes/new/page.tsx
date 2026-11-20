@@ -2,14 +2,16 @@
 import { useEffect, useRef, useState } from 'react';
 import DatePicker from '@/components/DatePicker';
 import CaptureRecording from '@/components/CaptureRecording';
+import PilotWordmark from '@/components/PilotWordmark';
 import { useNoteCaptureDraft } from '@/components/useNoteCaptureDraft';
 import { getAllLessons, getLesson } from '@/lib/db';
 import { formatDisplayDate, formatDisplayTime } from '@/lib/clock';
 import { withReturn } from '@/lib/navigation';
-import { MAX_NOTE_CHARS } from '@/lib/captureLimits';
+import { MAX_AUDIO_SECONDS, MAX_NOTE_CHARS } from '@/lib/captureLimits';
 import { canCapture, captureErrors, captureOriginal, readSummary, type CaptureDraft } from '@/lib/noteCapture';
 import { CaptureLessonChanged, commitCapturedNote } from '@/lib/captureStorage';
 import type { Lesson } from '@/lib/types';
+import styles from '../note-layout.module.css';
 
 export default function NewNotePage() {
   const [lessons, setLessons] = useState<Lesson[]>([]);
@@ -126,14 +128,17 @@ export default function NewNotePage() {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
         body: JSON.stringify({ text })
       });
-      if (!response.ok) throw new Error('Summary unavailable');
+      if (!response.ok) {
+        const data = await response.json().catch(() => undefined);
+        throw new Error(data?.error?.message || 'Could not generate a summary.');
+      }
       const result = readSummary(await response.json());
       if (summaryRequest.current !== controller || controller.signal.aborted || capture.data.current !== current) return;
       capture.update({ ...result, step: 'summary' });
       setExpanded(false);
-    } catch {
+    } catch (cause) {
       if (summaryRequest.current === controller) setSummaryError(controller.signal.aborted ?
-        'The summary timed out. Retry or save without AI summary.' : 'Could not generate a summary. Retry or save without AI summary.');
+        'The summary timed out. Retry or save without AI summary.' : (cause instanceof Error ? cause.message : 'Could not generate a summary.') + ' You can retry or save without AI summary.');
     } finally {
       clearTimeout(timeout);
       if (summaryRequest.current === controller) { summaryRequest.current = null; setSummaryPending(false); }
@@ -172,8 +177,10 @@ export default function NewNotePage() {
     <h1 className="page-title">Discard this note?</h1>
     <p>Your unsaved note and summary will be removed.</p>
     {discardError && <p className="field-error" role="alert">{discardError}</p>}
-    <button type="button" className="btn-secondary" disabled={saving} onClick={() => setDiscardTarget('')}>Keep editing</button>
-    <button type="button" className="btn-danger" disabled={saving} onClick={discard}>Discard note</button>
+    <div className={styles.actions}>
+      <button type="button" className="btn-primary" disabled={saving} onClick={() => setDiscardTarget('')}>Keep editing</button>
+      <button type="button" className="btn-danger" disabled={saving} onClick={discard}>Discard note</button>
+    </div>
   </main>;
 
   if (recording) return <main className="page-content"><CaptureRecording lessonLabel={label}
@@ -182,11 +189,21 @@ export default function NewNotePage() {
       setRecording(false);
     }} /></main>;
 
-  return <main className="page-content">
+  const captureStep = draft.step === 'capture';
+  const manualSave = <button type="button" className="btn-primary" disabled={saving || !lessonsReady} onClick={save}>
+    {saving ? 'Saving…' : 'Save without AI summary'}</button>;
+  const generateSummary = <button type="button" className="btn-secondary" disabled={summaryPending || saving || !lessonsReady} onClick={summarize}>
+    {summaryPending ? 'Generating…' : 'Generate AI summary'}</button>;
+
+  return <main className={captureStep ? 'page-content pilot-screen pilot-capture' : 'page-content'}>
+    {captureStep && <header className="pilot-masthead">
+      <PilotWordmark />
+      <button type="button" className="pilot-cancel" onClick={() => requestExit()} disabled={saving}>Cancel note</button>
+    </header>}
     <h1 className="page-title">{draft.step === 'summary' ? 'Review / Edit AI Summary' :
       draft.step === 'transcript' ? 'Review / Edit Transcript' : 'Create Lesson Note'}</h1>
 
-    {(draft.step === 'capture' || !chosen) ? <div className="form-group">
+    {(captureStep || !chosen) ? <div className={captureStep ? 'form-group pilot-lesson-choice' : 'form-group'}>
       <DatePicker id="capture-lesson-date" label="Choose a lesson" value={day} placeholder="Choose a lesson"
         markedDates={lessons.map(l => l.date)} markerLabel="Completed lesson" disabled={fieldsDisabled || !lessonsReady}
         onChange={date => {
@@ -194,13 +211,13 @@ export default function NewNotePage() {
           change({ selectedDay: date, chosenLessonId: options.length === 1 ? options[0].id : '' });
         }} />
       {day && lessonsReady && !dayLessons.length && <p role="status">{formatDisplayDate(day)} · No completed lessons.</p>}
-      {dayLessons.length > 1 && <fieldset><legend>Choose a time</legend>
+      {dayLessons.length > 1 && <fieldset className={captureStep ? 'pilot-times' : undefined}><legend>Choose a time</legend>
         {dayLessons.map(l => <label key={l.id}><input type="radio" name="capture-lesson" value={l.id}
           checked={draft.chosenLessonId === l.id} disabled={fieldsDisabled} onChange={() => change({ chosenLessonId: l.id })} />
-          {' ' + formatDisplayTime(l.time) + ' · ' + l.coach + ' · ' + l.location}</label>)}
+          <span><time dateTime={l.time}>{formatDisplayTime(l.time)}</time> · {l.coach} · {l.location}</span></label>)}
       </fieldset>}
       {chosen && dayLessons.length <= 1 && <p>{label} · {chosen.coach} · {chosen.location}</p>}
-    </div> : <p>{label}</p>}
+    </div> : <p className={styles.meta}>{label}</p>}
 
     {lessonError && <div role="alert"><p className="field-error">{lessonError}</p>
       <button className="btn-link" type="button" onClick={() => setReload(v => v + 1)}>Retry loading lessons</button></div>}
@@ -208,37 +225,49 @@ export default function NewNotePage() {
     {[...new Set(missingLesson ? ['Choose a lesson date and time.', ...errors] : errors)].map(message =>
       <p key={message} className="field-error" role="alert">{message}</p>)}
 
-    {draft.step === 'capture' && <div className="form-group"><label htmlFor="capture-text">Lesson notes</label>
-      <p id="capture-prompts">What did you practice?<br />What did your coach say?</p>
-      <textarea id="capture-text" aria-describedby="capture-prompts" rows={6} value={draft.originalText}
+    {captureStep && <section className="form-group pilot-writing" aria-labelledby="capture-writing-heading">
+      <h2 id="capture-writing-heading"><label htmlFor="capture-text">Lesson notes</label></h2>
+      <p id="capture-prompts">What did you practice? What did your coach say?</p>
+      <textarea id="capture-text" aria-describedby="capture-prompts" rows={4} value={draft.originalText}
         disabled={fieldsDisabled} onChange={e => change({ originalText: e.target.value })} />
-    </div>}
-    {draft.step === 'transcript' && <div className="form-group"><label htmlFor="capture-transcript">Transcript</label>
+    </section>}
+    {draft.step === 'transcript' && <div className={'form-group ' + styles.reviewFields}><label htmlFor="capture-transcript">Transcript</label>
       {draft.transcriptionFixture && <p role="status">Development transcription fixture</p>}
       <textarea id="capture-transcript" rows={6} disabled={fieldsDisabled} value={draft.acceptedTranscript || ''}
         onChange={e => change({ acceptedTranscript: e.target.value })} />
     </div>}
     {draft.step === 'summary' ? <>
       <button type="button" className="btn-link" aria-expanded={expanded} aria-controls="capture-original"
-        onClick={() => setExpanded(!expanded)}>Original notes <span aria-hidden="true">{expanded ? '▴' : '▾'}</span></button>
-      {expanded && <p id="capture-original" style={{whiteSpace:'pre-wrap'}}>{captureOriginal(draft)}</p>}
+        onClick={() => setExpanded(!expanded)}>Original notes</button>
+      {expanded && <p id="capture-original" className={styles.prose}>{captureOriginal(draft)}</p>}
       {errors.includes('Add lesson notes before saving.') && <button type="button" className="btn-link" onClick={() => change({ step: 'capture' })}>Edit lesson notes</button>}
-      <div className="form-group"><label htmlFor="capture-topics">Practice topics</label>
+      <div className={'form-group ' + styles.reviewFields}><label htmlFor="capture-topics">Practice topics</label>
         <textarea id="capture-topics" rows={3} value={draft.editedPracticeTopics} disabled={fieldsDisabled}
           onChange={e => change({ editedPracticeTopics: e.target.value })} /></div>
-      <div className="form-group"><label htmlFor="capture-reminders">Coach reminders</label>
+      <div className={'form-group ' + styles.reviewFields}><label htmlFor="capture-reminders">Coach reminders</label>
         <textarea id="capture-reminders" rows={3} value={draft.editedCoachReminders} disabled={fieldsDisabled}
           onChange={e => change({ editedCoachReminders: e.target.value })} /></div>
       <button type="button" className="btn-primary" onClick={save} disabled={saving || !lessonsReady}>{saving ? 'Saving…' : 'Save note'}</button>
     </> : <>
-      <button type="button" className="btn-secondary" onClick={record} disabled={saving || !lessonsReady}>
-        {draft.step === 'transcript' ? 'Re-record' : 'Record voice'}</button>
+      {captureStep ? <div className="pilot-voice">
+        <button type="button" className="btn-secondary" aria-describedby="capture-limit"
+          onClick={record} disabled={saving || !lessonsReady}>
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <rect x="9" y="2.5" width="6" height="12" rx="3" />
+            <path d="M5.5 10.5v1a6.5 6.5 0 0 0 13 0v-1M12 18v3.5M9 21.5h6" />
+          </svg>
+          Record voice
+        </button>
+        <p id="capture-limit">Voice recordings are limited to {MAX_AUDIO_SECONDS} seconds.</p>
+      </div> : <>
+        <p>Voice recordings are limited to {MAX_AUDIO_SECONDS} seconds.</p>
+        <button type="button" className="btn-secondary" onClick={record} disabled={saving || !lessonsReady}>Re-record</button>
+      </>}
       {summaryError && <p className="field-error" role="alert">{summaryError}</p>}
-      <button type="button" className="btn-secondary" disabled={summaryPending || saving || !lessonsReady} onClick={summarize}>
-        {summaryPending ? 'Generating…' : 'Generate AI summary'}</button>
-      <button type="button" className="btn-primary" disabled={saving || !lessonsReady} onClick={save}>
-        {saving ? 'Saving…' : 'Save without AI summary'}</button>
+      <div className={captureStep ? 'pilot-actions' : styles.actions}>{manualSave}{generateSummary}</div>
     </>}
-    <button type="button" className="btn-secondary" onClick={() => requestExit()} disabled={saving}>Cancel note</button>
+    {!captureStep && <button type="button" className="btn-secondary"
+      onClick={() => requestExit()} disabled={saving}>Cancel note</button>}
   </main>;
 }

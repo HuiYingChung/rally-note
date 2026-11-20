@@ -1,6 +1,7 @@
 'use client';
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { requestPageAi } from '@/lib/page-ai-request';
 import { useParams, usePathname, useSearchParams } from 'next/navigation';
 import { getAllLessons, getAllNotes, getAllQuestions } from '@/lib/db';
 import { assignPendingQuestion } from '@/lib/question-store';
@@ -33,6 +34,7 @@ function Brief() {
   const [assignError, setAssignError] = useState('');
   const [assigning, setAssigning] = useState('');
   const [revision, setRevision] = useState(0);
+  const retryRequested = useRef(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -46,14 +48,11 @@ function Brief() {
         setData({ target, sources, questions });
         if (!target || effectiveLessonStatus(target) !== 'scheduled') return;
         if (!sources.length) { setFocus({ focus: 'No supporting lesson notes yet.', sourceNoteIds: [] }); return; }
-        const response = await fetch('/api/lessons/brief', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
-          body: JSON.stringify({ targetDate: target.date, noteExcerpts: sources.map(({ note }) => ({
-            id: note.id, text: note.originalText.slice(0, 3000),
-          })) }),
-        });
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.error?.message || 'Could not prepare a practice focus.');
+        const retry = retryRequested.current;
+        retryRequested.current = false;
+        const result = await requestPageAi<{ focus: string; sourceNoteIds: string[] }>('/api/lessons/brief', { targetDate: target.date, noteExcerpts: sources.map(({ note }) => ({
+          id: note.id, text: note.originalText.slice(0, 3000),
+        })) }, controller.signal, retry);
         const validIds = new Set(sources.map(s => s.note.id));
         if (typeof result.focus !== 'string' || !Array.isArray(result.sourceNoteIds) ||
             !result.sourceNoteIds.every((id: unknown) => typeof id === 'string' && validIds.has(id))) {
@@ -87,19 +86,19 @@ function Brief() {
   const pending = open.filter(q => !q.targetLessonId);
   const supporting = (data?.sources || []).filter(row => focus?.sourceNoteIds.includes(row.note.id));
   const first = supporting[0]?.note;
-  const firstTopics = first ? [...first.topicIds, ...topicIdsForText(first.originalText + ' ' + first.practiceTopics)] : [];
+  const firstTopics = first ? [...(first.topicIds ?? []), ...topicIdsForText(first.originalText + ' ' + first.practiceTopics)] : [];
   const topic = learningTopics.find(t => firstTopics.includes(t.id));
 
   return <main className="page-content">
     <Link className="back-link" href={parent}>Back to {parentLabel}</Link>
     <h1 className="page-title">Next Lesson Brief</h1>
-    {error && <div role="alert"><p className="field-error">{error}</p><button className="btn-secondary" onClick={() => setRevision(r => r + 1)}>Retry</button></div>}
+    {error && <div role="alert"><p className="field-error">{error}</p><button className="btn-secondary" onClick={() => { retryRequested.current = true; setRevision(r => r + 1); }}>Retry</button></div>}
     {!data && !error && <p role="status">Loading your lesson…</p>}
     {data && !available && <p>{target ? 'This lesson is no longer upcoming.' : 'Lesson not found.'}</p>}
     {available && target && <>
-      <p>{formatDisplayDate(target.date)} · {formatDisplayTime(target.time)}</p>
-      <p>{target.coach} · {target.location}</p>
-      <section className="card">
+      <p className="meta">{formatDisplayDate(target.date)} · {formatDisplayTime(target.time)}</p>
+      <p className="meta">{target.coach} · {target.location}</p>
+      <section className="card feature-card">
         <h2 className="section-title">Practice focus</h2>
         {!focus && !error && <p role="status">Preparing your practice focus…</p>}
         {focus && <p>{focus.focus}</p>}
@@ -115,16 +114,18 @@ function Brief() {
       </section>}
       {first && <section className="card">
         <h2 className="section-title">Focus drawn from these notes</h2>
-        <ul>{supporting.map(({ note, lesson }) => <li key={note.id}><Link href={withReturn('/notes/' + encodeURIComponent(note.id), current)}>
+        <ul>{supporting.map(({ note, lesson }) => <li key={note.id}><Link className="btn-link" href={withReturn('/notes/' + encodeURIComponent(note.id), current)}>
           {formatDisplayDate(lesson.date)} · {formatDisplayTime(lesson.time)}
         </Link></li>)}</ul>
-        {!fromTopic && topic && <p><Link className="btn-secondary" href={withReturn('/topics/' + encodeURIComponent(topic.id), current)}>View related lessons</Link></p>}
-        <p><Link className="btn-secondary" href={withReturn('/notes/' + encodeURIComponent(first.id) + '/concept', current)}>View related concept</Link></p>
+        <div className="action-stack">
+          {!fromTopic && topic && <Link className="btn-secondary" href={withReturn('/topics/' + encodeURIComponent(topic.id), current)}>View related lessons</Link>}
+          <Link className="btn-secondary" href={withReturn('/notes/' + encodeURIComponent(first.id) + '/concept', current)}>View related concept</Link>
+        </div>
       </section>}
     </>}
   </main>;
 }
 
 export default function BriefPage() {
-  return <Suspense fallback={<p>Loading…</p>}><Brief /></Suspense>;
+  return <Suspense fallback={<p className="page-content">Loading…</p>}><Brief /></Suspense>;
 }

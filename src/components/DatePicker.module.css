@@ -1,15 +1,14 @@
-.picker { margin-bottom: 1rem; }
-.trigger, .panel { width: 100%; border: 1px solid #a7afb8; background: white; border-radius: 0; }
-.trigger { display: flex; justify-content: space-between; align-items: center; min-height: 44px; padding: 8px 12px; text-align: left; }
-.panel { margin-top: 4px; padding: 8px; }
-.heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
-.heading button { min-width: 42px; min-height: 42px; font-size: 20px; }
+.picker { margin-bottom: 1rem; min-width: 0; }
+.trigger, .panel { width: 100%; border: 1px solid var(--court); color: var(--court); background: var(--paper); }
+.trigger { display: flex; justify-content: space-between; align-items: center; gap: .5rem; min-height: 2.75rem; padding: .5rem 1rem; text-align: left; border-radius: 50px; }
+.panel { margin-top: .25rem; padding: .5rem; border-radius: 0; }
+.heading { display: flex; align-items: center; justify-content: space-between; gap: .25rem; margin-bottom: .25rem; text-align: center; }
+.heading button { flex: none; min-width: 2rem; min-height: 2.75rem; }
 .grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); text-align: center; }
-.weekday { font-size: 12px; color: #57606a; }
-.day { position: relative; min-height: 42px; border: 1px solid transparent; border-radius: 50px; }
-.day[aria-pressed="true"] { background: #1f2328; color: white; }
-.day[aria-current="date"] { border-color: #737b86; }
-.day:disabled, .heading button:disabled { opacity: .35; }
+.weekday, .legend { font-size: .9375rem; }
+.day { position: relative; min-height: 2.625rem; border: 1px solid transparent; }
+.day[aria-pressed="true"] { background: var(--court); color: var(--paper); font-weight: 700; }
+.day[aria-current="date"] { border-color: var(--court); }
 .dot { display: block; position: absolute; bottom: 3px; left: calc(50% - 2px); width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
-.legend { font-size: 12px; margin: 4px 0; color: #57606a; }
-.option { display: block; width: 100%; min-height: 42px; text-align: left; padding: 6px 8px; border-top: 1px solid #d0d7de; }
+.legend { margin: .25rem 0; }
+.option { display: block; min-height: 2.625rem; padding: .4rem .5rem; text-decoration: underline; text-underline-offset: .2em; }

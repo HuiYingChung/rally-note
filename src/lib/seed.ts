@@ -158,6 +158,7 @@ function referenceData() {
 
 const marker = 'phase1-seed-v2';
 const cancellationMarker = 'legacy-cancellation-assignments-v1';
+const libraryMarker = 'phase3-reviewed-teaching-cards-v1';
 
 function startSeedTransaction(db: Awaited<ReturnType<typeof getDB>>) {
   return db.transaction(['appMeta', 'lessons', 'lessonNotes', 'coachQuestions', 'noteQuestionLinks', 'cancellations', 'teachingCards'], 'readwrite');
@@ -171,7 +172,6 @@ async function installReferenceData(tx: SeedTransaction) {
   const notes = tx.objectStore('lessonNotes');
   const questions = tx.objectStore('coachQuestions');
   const links = tx.objectStore('noteQuestionLinks');
-  const cards = tx.objectStore('teachingCards');
   const existingLessons = await lessons.getAll();
   const existingNotes = await notes.getAll();
   const existingQuestions = await questions.getAll();
@@ -194,9 +194,6 @@ async function installReferenceData(tx: SeedTransaction) {
       if (topicIds.length) await notes.put({ ...note, topicIds });
     }
   }
-  for (const card of reviewedTeachingCards) await cards.put(card);
-  const oldCard = await cards.get('topic-shortserve');
-  if (oldCard?.sourceAuthor === 'RallyNote knowledge base' && !oldCard.sourceUrl) await cards.delete(oldCard.id);
 }
 
 // V1 kept the target on every assigned question and snapshotted only open questions.
@@ -269,6 +266,12 @@ export async function seedIfNeeded(): Promise<void> {
     if (!await meta.get(marker)) {
       await installReferenceData(tx);
       await meta.put({ id: marker });
+    }
+    if (!await meta.get(libraryMarker)) {
+      // Existing journals already have the Phase 1 marker. Refresh only the built-in cards.
+      const cards = tx.objectStore('teachingCards');
+      for (const card of reviewedTeachingCards) await cards.put(card);
+      await meta.put({ id: libraryMarker });
     }
     if (!await meta.get(cancellationMarker)) {
       await repairCancellationAssignments(tx);

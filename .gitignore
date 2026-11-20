@@ -22,3 +22,6 @@ docs/bob-runs/private/
 *.log
 .DS_Store
 Thumbs.db
+
+# Rate limit store (server-side, local only, not for version control)
+.data/

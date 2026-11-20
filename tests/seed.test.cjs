@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { database } = require('./memory-database.cjs');
 const dbApi = require('../src/lib/db');
+const { reviewedTeachingCards } = require('../src/lib/knowledge');
 const { seedIfNeeded } = require('../src/lib/seed');
 
 const marker = 'phase1-seed-v2';
@@ -98,7 +99,7 @@ test('a custom lesson saved before v1 initialization does not suppress example n
   assert.equal(state.noteQuestionLinks.size, 2);
 });
 
-test('upgrading installs the reviewed attribution and removes the obsolete unsourced card', async t => {
+test('upgrading replaces the obsolete unsourced card with its reviewed, attributed version', async t => {
   const customCard = { id: 'local-reference', sourceAuthor: 'Club coach', sourceUrl: 'https://example.org/club' };
   const { state } = setup(t, { teachingCards: [
     { id: doubles, sourceAuthor: 'RallyNote knowledge base' },
@@ -114,8 +115,23 @@ test('upgrading installs the reviewed attribution and removes the obsolete unsou
   assert.match(card.adaptationNote, /adapted/i);
   assert.match(card.reviewDate, /^\d{4}-\d{2}-\d{2}$/);
   assert.ok(card.contentVersion);
-  assert.equal(state.teachingCards.has(serve), false);
+  assert.deepEqual(state.teachingCards.get(serve), reviewedTeachingCards.find(c => c.id === serve));
   assert.deepEqual(state.teachingCards.get(customCard.id), customCard);
+});
+
+test('Phase 2 journals receive all published cards while local notes and custom cards survive', async t => {
+  const customCard = { id: 'my-club-card', sourceAuthor: 'Club coach' };
+  const saved = note('my-note', 'My original text', { topicIds: [serve] });
+  const { state } = setup(t, {
+    appMeta: [{ id: marker }, { id: 'legacy-cancellation-assignments-v1' }], lessonNotes: [saved],
+    teachingCards: [{ id: doubles, sourceAuthor: 'RallyNote knowledge base' }, customCard],
+  });
+  await Promise.all([seedIfNeeded(), seedIfNeeded()]);
+  assert.equal(reviewedTeachingCards.length, 62);
+  for (const card of reviewedTeachingCards) assert.deepEqual(state.teachingCards.get(card.id), card);
+  assert.deepEqual(state.teachingCards.get(customCard.id), customCard);
+  assert.deepEqual([...state.lessonNotes.values()], [saved]);
+  assert.equal(state.lessons.size, 0);
 });
 
 test('legacy references are detached only when missing and topic backfill preserves the journal', async t => {

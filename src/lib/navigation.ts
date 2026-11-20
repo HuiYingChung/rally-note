@@ -17,3 +17,9 @@ export function withReturn(target: string, from: string): string {
   url.searchParams.set('from', safeReturn(from, '/calendar'));
   return url.pathname + url.search + url.hash;
 }
+
+// Resetting a React boundary reuses its server payload, including a cached error.
+export function retryFailedPage(error: { digest?: string }, reset: () => void, reload = () => window.location.reload()) {
+  if (error.digest) reload();
+  else reset();
+}

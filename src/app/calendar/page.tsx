@@ -8,6 +8,7 @@ import { formatDisplayDate, formatDisplayTime, nextScheduledLesson, toLocalDate 
 import { calendarDateDestination, validMonth } from '@/lib/lesson-calendar';
 import { useLessonClock } from '@/lib/useLessonClock';
 import { withReturn } from '@/lib/navigation';
+import styles from './calendar.module.css';
 
 function getDaysInMonth(year: number, month: number) {
   return new Date(year, month + 1, 0).getDate();
@@ -64,41 +65,25 @@ function CalendarContent() {
   const monthName = new Date(viewYear, viewMonth, 1).toLocaleString('en-US', { month: 'long', year: 'numeric' });
 
   return (
-    <div className="page-content">
+    <main className="page-content">
       <h1 className="page-title">Calendar</h1>
 
       {loadError && <p role="alert">Could not load your lessons. Please reload to try again.</p>}
-      {/* Month navigation */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-        <button
-          onClick={() => moveMonth(-1)}
-          className="btn-secondary"
-          style={{ width: 'auto', padding: '6px 16px' }}
-          aria-label="Previous month"
-        >
-          ‹ Prev
-        </button>
-        <strong style={{ fontSize: 16 }}>{monthName}</strong>
-        <button
-          onClick={() => moveMonth(1)}
-          className="btn-secondary"
-          style={{ width: 'auto', padding: '6px 16px' }}
-          aria-label="Next month"
-        >
-          Next ›
-        </button>
+      <div className={styles.month}>
+        <h2 className="section-title" aria-live="polite">{monthName}</h2>
+        <div className={styles.monthControls}>
+          <button onClick={() => moveMonth(-1)} className="btn-secondary" aria-label="Previous month">Prev</button>
+          <button onClick={() => moveMonth(1)} className="btn-secondary" aria-label="Next month">Next</button>
+        </div>
       </div>
 
-      {/* Day-of-week headers */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 2, marginBottom: 4 }}>
+      <div className={styles.grid}>
         {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map(d => (
-          <div key={d} style={{ textAlign: 'center', fontSize: 11, color: '#57606a', fontWeight: 600, padding: '2px 0' }}>{d}</div>
+          <span key={d} className={styles.weekday}>{d}</span>
         ))}
       </div>
 
-      {/* Calendar grid */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 2 }} role="grid" aria-label={`Calendar for ${monthName}`}>
-        {/* Empty cells before first day */}
+      <div className={styles.grid} role="group" aria-label={`Calendar for ${monthName}`}>
         {Array.from({ length: firstDay }).map((_, i) => (
           <div key={`empty-${i}`} />
         ))}
@@ -114,70 +99,49 @@ function CalendarContent() {
             <button
               key={dk}
               onClick={() => isClickable && handleDayClick(dk)}
-              style={{
-                padding: '6px 2px',
-                textAlign: 'center',
-                borderRadius: 6,
-                border: isToday ? '2px solid #3b82d4' : '1px solid transparent',
-                background: isClickable ? '#f7f8fa' : 'transparent',
-                cursor: isClickable ? 'pointer' : 'default',
-                fontWeight: isToday ? 700 : 400,
-                fontSize: 14,
-                position: 'relative',
-              }}
+              className={styles.day}
               aria-label={`${dk}${hasLesson ? ', has lesson' : ''}${hasNote ? ', has note' : ''}`}
+              aria-current={isToday ? 'date' : undefined}
               disabled={!ready || !isClickable}
             >
               {day}
-              <div style={{ display: 'flex', justifyContent: 'center', gap: 2, marginTop: 2 }}>
-                {hasLesson && <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#1f2328', display: 'inline-block' }} aria-hidden="true" />}
-                {hasNote && <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#3b82d4', display: 'inline-block' }} aria-hidden="true" />}
-              </div>
+              <span className={styles.markers} aria-hidden="true">
+                {hasLesson && <span className={styles.lessonMark} />}
+                {hasNote && <span className={styles.noteMark} />}
+              </span>
             </button>
           );
         })}
       </div>
 
-      {/* Legend */}
-      <div style={{ display: 'flex', gap: 16, marginTop: 8, marginBottom: 20, fontSize: 12, color: '#57606a' }}>
-        <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-          <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#1f2328', display: 'inline-block' }} />
-          Lesson
-        </span>
-        <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-          <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#3b82d4', display: 'inline-block' }} />
-          Note
-        </span>
+      <div className={styles.legend}>
+        <span><i className={styles.lessonMark} aria-hidden="true" /> Lesson</span>
+        <span><i className={styles.noteMark} aria-hidden="true" /> Note</span>
       </div>
 
-      {/* Next lesson card */}
       {!ready ? <p>{loadError ? '' : 'Loading…'}</p> : upcoming ? (
-        <div className="card">
-          <p className="section-title" style={{ margin: '0 0 6px' }}>Next lesson</p>
-          <p style={{ fontWeight: 700, marginBottom: 2 }}>{formatDisplayDate(upcoming.date)} · {formatDisplayTime(upcoming.time)}</p>
-          <p style={{ color: '#57606a', fontSize: 13, marginBottom: 8 }}>{upcoming.coach} · {upcoming.location}</p>
-          <Link href={withReturn(`/lessons/${upcoming.id}/brief`, calendarUrl)} className="btn-primary" style={{ display: 'block', textDecoration: 'none', textAlign: 'center', padding: '8px 0' }}>
-            View practice focus and questions
-          </Link>
-          <Link href={withReturn('/notes/new', calendarUrl)} className="btn-secondary" style={{ display: 'block', textDecoration: 'none', textAlign: 'center', padding: '8px 0' }}>
-            Add notes to a past lesson
-          </Link>
-          <Link href={withReturn('/lessons/new', calendarUrl)} className="btn-secondary" style={{ display: 'block', textDecoration: 'none', textAlign: 'center', padding: '8px 0' }}>
-            Schedule a lesson
-          </Link>
-        </div>
+        <>
+          <section className="card feature-card">
+            <h2 className="section-title">Next lesson</h2>
+            <p>{formatDisplayDate(upcoming.date)} · {formatDisplayTime(upcoming.time)}</p>
+            <p className="meta">{upcoming.coach} · {upcoming.location}</p>
+          </section>
+          <div className="action-stack">
+            <Link href={withReturn(`/lessons/${upcoming.id}/brief`, calendarUrl)} className="btn-primary">View practice focus and questions</Link>
+            <Link href={withReturn('/notes/new', calendarUrl)} className="btn-secondary">Add notes to a past lesson</Link>
+            <Link href={withReturn('/lessons/new', calendarUrl)} className="btn-secondary">Schedule a lesson</Link>
+          </div>
+        </>
       ) : (
-        <div className="card">
-          <p style={{ color: '#57606a', marginBottom: 10 }}>No upcoming lessons.</p>
-          <Link href={withReturn('/notes/new', calendarUrl)} className="btn-secondary" style={{ display: 'block', textDecoration: 'none', textAlign: 'center', padding: '8px 0' }}>
-            Add notes to a past lesson
-          </Link>
-          <Link href={withReturn('/lessons/new', calendarUrl)} className="btn-primary" style={{ display: 'block', textDecoration: 'none', textAlign: 'center', padding: '8px 0' }}>
-            Schedule a lesson
-          </Link>
-        </div>
+        <>
+          <p className="empty-state">No upcoming lessons.</p>
+          <div className="action-stack">
+            <Link href={withReturn('/notes/new', calendarUrl)} className="btn-secondary">Add notes to a past lesson</Link>
+            <Link href={withReturn('/lessons/new', calendarUrl)} className="btn-primary">Schedule a lesson</Link>
+          </div>
+        </>
       )}
-    </div>
+    </main>
   );
 }
 

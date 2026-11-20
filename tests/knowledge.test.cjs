@@ -11,19 +11,28 @@ const post = async (handler, payload) => {
   return { status: response.status, ...await response.json() };
 };
 
-test('topics index both types of learner notes while the reviewed corpus excludes short serves', async () => {
+test('topics index both types of learner notes and the expanded corpus covers both topics', async () => {
   const short = 'Practised my low serve.';
   assert.deepEqual(topicIdsForText(short), ['topic-shortserve']);
-  assert.deepEqual(topicIdsForText('I practiced side-by-side positioning and short serves.'), ['topic-doublesdefence', 'topic-shortserve']);
-  assert.equal(learningTopics.length, 2);
-  assert.equal(reviewedTeachingCards.length, 1);
-  assert.deepEqual(await post(related, { text: short, topicIds: ['topic-shortserve'] }), {status: 200, outcome: 'no_match'});
+  assert.deepEqual(topicIdsForText('I practiced side-by-side positioning and my low serve.'), ['topic-doublesdefence', 'topic-shortserve']);
+  // learningTopics and reviewedTeachingCards have been expanded in Phase 3
+  assert.ok(learningTopics.length >= 2, 'at least 2 learning topics');
+  assert.ok(reviewedTeachingCards.length >= 62, `expected ≥62 cards, got ${reviewedTeachingCards.length}`);
+  // Short-serve text matches short-serve card, doubles defence text matches that card
+  const shortResult = await post(related, { text: short, topicIds: ['topic-shortserve'] });
+  assert.equal(shortResult.status, 200);
+  assert.equal(shortResult.outcome, 'match'); // short serve card now exists
+  assert.ok(shortResult.cardId === 'topic-shortserve');
   const result = await post(related, { text: 'My coach asked me to move back beside my partner.' });
   assert.equal(result.outcome, 'match');
   assert.equal(result.citations[0].sourceUrl, 'https://open.online.uga.edu/badminton/chapter/strategies/');
   assert.equal(result.citations[0].licenseUrl, 'https://creativecommons.org/licenses/by/4.0/');
   assert.ok(result.citations[0].adaptationNote);
   assert.ok(result.furtherReadingUrl.endsWith('#page=106'));
+  // A completely unrepresented topic still returns no_match
+  const unmatched = await post(related, { text: 'I practiced diving saves on the floor', topicIds: [] });
+  assert.equal(unmatched.status, 200);
+  assert.equal(unmatched.outcome, 'no_match');
 });
 
 test('source check answers the precise supported question and abstains on nearby claims', async () => {
@@ -74,7 +83,7 @@ test('invalid knowledge and brief inputs are client errors; a service failure is
   const before = process.env.APP_AI_MODE;
   try {
     process.env.APP_AI_MODE = 'live';
-    const unavailable = await post(check,{question:'Is my claim supported?'});
+    const unavailable = await post(check,{question:'What is the defensive formation for doubles?'});
     assert.equal(unavailable.status,503);
     assert.equal(unavailable.error.code,'NOT_CONFIGURED');
     assert.equal(unavailable.outcome,undefined);

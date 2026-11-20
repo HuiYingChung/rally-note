@@ -3,6 +3,7 @@ import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import DatePicker from '@/components/DatePicker';
+import WrappingSelect from '@/components/WrappingSelect';
 import { getAllNotes, getAllLessons } from '@/lib/db';
 import type { LessonNote, Lesson } from '@/lib/types';
 import { formatDisplayDate, formatDisplayTime } from '@/lib/clock';
@@ -10,6 +11,7 @@ import { filterLessonNotes, isCalendarDate, sortLessonNotes } from '@/lib/noteVi
 import { learningTopics } from '@/lib/knowledge';
 import { safeReturn, withReturn } from '@/lib/navigation';
 import { returnLabel } from '@/lib/navigation-label';
+import styles from './note-layout.module.css';
 
 function NotesContent() {
   const params = useSearchParams();
@@ -54,21 +56,19 @@ function NotesContent() {
   if (lessonId) create.set('lessonId', lessonId);
   const visible = data ? filterLessonNotes(data.notes, data.lessons, date, lessonId) : [];
   const marked = data ? [...new Set(data.notes.flatMap(n => data.lessons.get(n.lessonId)?.date || []))] : [];
-  return <div className="page-content">
+  return <main className="page-content">
     {from && <Link className="back-link" href={from}>{returnLabel(from)}</Link>}
     <h1 className="page-title">Lesson Notes</h1>
     <Link className="btn-primary" href={withReturn('/notes/new' + (create.size ? '?' + create : ''), current)}>Create note</Link>
-    <DatePicker id="date-filter" label="Date" value={date} placeholder="All lesson dates" clearLabel="All lesson dates"
-      specialOption={{ value: 'cancelled', label: 'Cancelled lessons' }} markedDates={marked} markerLabel="Saved note"
-      onChange={choice => router.replace(location(choice, ''), { scroll: false })} />
-    <div className="form-group">
+    <div className={styles.filterGroup}>
+      <DatePicker id="date-filter" label="Date" value={date} placeholder="All lesson dates" clearLabel="All lesson dates"
+        specialOption={{ value: 'cancelled', label: 'Cancelled lessons' }} markedDates={marked} markerLabel="Saved note"
+        onChange={choice => router.replace(location(choice, ''), { scroll: false })} />
       <label htmlFor="topic-filter">Learning topic</label>
-      <select id="topic-filter" value="" onChange={e => {
-        if (e.target.value) router.push(withReturn('/topics/' + encodeURIComponent(e.target.value), current));
-      }}>
-        <option value="">Select a topic</option>
-        {learningTopics.map(topic => <option key={topic.id} value={topic.id}>{topic.title}</option>)}
-      </select>
+      <WrappingSelect id="topic-filter" value="" options={[
+        { value: '', label: 'Select a topic' },
+        ...learningTopics.map(topic => ({ value: topic.id, label: topic.title })),
+      ]} onChange={topic => { if (topic) router.push(withReturn('/topics/' + encodeURIComponent(topic), current)); }} />
     </div>
     {error ? <p className="field-error" role="alert">Lesson notes could not be loaded. Reload to try again.</p> :
       !data ? <p>Loading…</p> : !visible.length ? <p className="empty-state">No saved lesson notes.</p> :
@@ -76,12 +76,12 @@ function NotesContent() {
         const lesson = data.lessons.get(note.lessonId);
         const preview = note.originalText || note.acceptedTranscript || '';
         return <Link key={note.id} href={withReturn('/notes/' + encodeURIComponent(note.id), current)} className="note-row">
-          {lesson && <p>{formatDisplayDate(lesson.date)} · {formatDisplayTime(lesson.time)}</p>}
+          {lesson && <h2 className={styles.dateHeading}>{formatDisplayDate(lesson.date)} · {formatDisplayTime(lesson.time)}</h2>}
           {note.kind === 'cancelled' && <strong>Cancelled Lesson Note</strong>}
           {preview ? <p>{preview.length > 100 ? preview.slice(0,100) + '…' : preview}</p> : note.kind === 'regular' && <p>Lesson Note</p>}
         </Link>;
       })}
-  </div>;
+  </main>;
 }
 
 export default function NotesPage() {

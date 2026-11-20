@@ -8,6 +8,7 @@ import { useLessonClock } from '@/lib/useLessonClock';
 import { learningTopics, topicIdsForText } from '@/lib/knowledge';
 import { safeReturn, withReturn } from '@/lib/navigation';
 import type { Lesson, LessonNote } from '@/lib/types';
+import styles from '@/app/notes/note-layout.module.css';
 
 function Topic() {
   const { topicId } = useParams<{ topicId: string }>();
@@ -34,7 +35,7 @@ function Topic() {
   const bookings = new Map(data?.lessons.map(l => [l.id, l]));
   const rows = (data?.notes || []).flatMap(note => {
     const lesson = bookings.get(note.lessonId);
-    const ids = [...note.topicIds, ...topicIdsForText(note.originalText + ' ' + note.practiceTopics)];
+    const ids = [...(note.topicIds ?? []), ...topicIdsForText(note.originalText + ' ' + note.practiceTopics)];
     return lesson && note.kind === 'regular' && ids.includes(topicId) ? [{ lesson, note }] : [];
   }).sort((a, b) => lessonStartMs(a.lesson) - lessonStartMs(b.lesson) || a.note.createdAt - b.note.createdAt);
   const booking = nextScheduledLesson(data?.lessons || [], at);
@@ -47,17 +48,17 @@ function Topic() {
       {error ? <div role="alert">Could not load these lesson notes.
         <button className="btn-secondary" onClick={() => setRevision(r => r + 1)}>Retry</button></div>
       : !data ? <p role="status">Loading lesson notes…</p> : <>
-        <p>{rows.length} source {rows.length === 1 ? 'note' : 'notes'} for this topic</p>
+        <p className={styles.meta}>{rows.length} source {rows.length === 1 ? 'note' : 'notes'} for this topic</p>
         {rows.length === 0 && <p className="empty-state">No lesson notes for this topic yet.</p>}
-        {rows.map(({ lesson, note }) => <article className="card" key={note.id}>
-          <p>{formatDisplayDate(lesson.date)} · {formatDisplayTime(lesson.time)}</p>
+        {rows.map(({ lesson, note }) => <article className={'card ' + styles.topicNote} key={note.id}>
+          <h3>{formatDisplayDate(lesson.date)} · {formatDisplayTime(lesson.time)}</h3>
           <p>{note.originalText.length > 180 ? note.originalText.slice(0, 177) + '…' : note.originalText}</p>
           <Link className="btn-secondary" href={withReturn('/notes/' + encodeURIComponent(note.id), current)}>
             Open {formatDisplayDate(lesson.date).replace(/^\w+, /, '').replace(/, \d{4}$/, '')} lesson note
           </Link>
         </article>)}
-        {booking && !fromBrief && <section className="card">
-          <p>{formatDisplayDate(booking.date)} · {formatDisplayTime(booking.time)}</p>
+        {booking && !fromBrief && <section className={'card ' + styles.topicNote}>
+          <h3>{formatDisplayDate(booking.date)} · {formatDisplayTime(booking.time)}</h3>
           <Link className="btn-secondary" href={withReturn('/lessons/' + encodeURIComponent(booking.id) + '/brief', current)}>View next lesson brief</Link>
         </section>}
       </>}
@@ -66,5 +67,5 @@ function Topic() {
 }
 
 export default function TopicPage() {
-  return <Suspense fallback={<p>Loading…</p>}><Topic /></Suspense>;
+  return <Suspense fallback={<p className="page-content">Loading…</p>}><Topic /></Suspense>;
 }

@@ -1,5 +1,7 @@
 // Run against a locally started production build with Node 22+ and a Chromium
 // browser. Example: node tests/browser-smoke.cjs http://127.0.0.1:3210
+// Pass --quota after the URL to verify manual saving against a local live server with exhausted quota.
+// Pass --voice-cutoff to also record for a full minute with the synthetic microphone.
 // Set CHROME_PATH to use another installed Chromium executable.
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
@@ -35,8 +37,9 @@ async function pageDriver(wsUrl, origin) {
   const socket = new WebSocket(wsUrl);
   await once(socket, 'open');
   let sequence = 0;
+  let failTranscription = false;
   const pending = new Map();
-  const errors = [], blocked = [];
+  const errors = [], blocked = [], apiRequests = [], apiResponses = [];
   function call(method, params = {}) {
     const id = ++sequence;
     return new Promise((resolve, reject) => {
@@ -50,8 +53,14 @@ async function pageDriver(wsUrl, origin) {
       const ticket = pending.get(message.id);
       pending.delete(message.id);
       if (ticket) message.error ? ticket.reject(Error(message.error.message)) : ticket.resolve(message.result);
+    } else if (message.method === 'Network.requestWillBeSent') {
+      const { request } = message.params;
+      const url = new URL(request.url);
+      if (url.origin === origin && url.pathname.startsWith('/api/')) apiRequests.push(url.pathname);
     } else if (message.method === 'Network.responseReceived') {
       const { type, response } = message.params;
+      const url = new URL(response.url);
+      if (url.origin === origin && url.pathname.startsWith('/api/')) apiResponses.push({ path: url.pathname, status: response.status });
       if (['Script', 'Stylesheet'].includes(type) && response.status >= 400) errors.push('HTTP ' + response.status + ' ' + response.url);
     } else if (message.method === 'Runtime.exceptionThrown') {
       const detail = message.params.exceptionDetails;
@@ -60,7 +69,14 @@ async function pageDriver(wsUrl, origin) {
       const { requestId, request } = message.params;
       // Navigating away can invalidate a previously paused resource request.
       const logUnexpected = error => { if (!/Invalid InterceptionId|not found/i.test(error.message)) errors.push(error.message); };
-      if (new URL(request.url).origin === origin) void call('Fetch.continueRequest', { requestId }).catch(logUnexpected);
+      if (failTranscription && request.method === 'POST' && new URL(request.url).origin === origin &&
+          new URL(request.url).pathname === '/api/voice/transcribe') {
+        failTranscription = false;
+        const body = JSON.stringify({ error: { code: 'SERVER_ERROR', message: 'Transcription unavailable for this test.', retryable: true } });
+        void call('Fetch.fulfillRequest', { requestId, responseCode: 503,
+          responseHeaders: [{ name: 'Content-Type', value: 'application/json' }], body: Buffer.from(body).toString('base64'),
+        }).catch(logUnexpected);
+      } else if (new URL(request.url).origin === origin) void call('Fetch.continueRequest', { requestId }).catch(logUnexpected);
       else {
         blocked.push(request.url);
         void call('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' }).catch(logUnexpected);
@@ -100,7 +116,8 @@ async function pageDriver(wsUrl, origin) {
     }, selector, value);
   }
   const href = () => evaluate(() => location.pathname + location.search);
-  return { go, shows, click, field, evaluate, wait, href, close: () => socket.close(), errors, blocked };
+  return { go, shows, click, field, evaluate, wait, href, close: () => socket.close(), errors, blocked, apiRequests, apiResponses,
+    failNextTranscription: () => { failTranscription = true; } };
 }
 
 async function scenarios(p) {
@@ -202,6 +219,77 @@ async function scenarios(p) {
   console.log('PASS cancellation archives resolved wording; deleting the archive preserves the event and original note');
 }
 
+async function voiceRecording(p, autoCutoff = false) {
+  const route = '/api/voice/transcribe';
+  const requestStart = p.apiRequests.length;
+  const responseStart = p.apiResponses.length;
+  const edited = 'We worked on recovering beside my partner after lifting the shuttle.';
+  await p.go('/lessons/lesson-nov17a-2026');
+  await p.click('Add lesson note');
+  await p.shows('Voice recordings are limited to 60 seconds');
+  await p.click('Record voice');
+  await p.shows('Recording stops automatically at 60 seconds');
+  await p.wait(() => /^Recording duration: [1-9]\d* seconds$/.test(document.querySelector('[aria-label^="Recording duration:"]')?.ariaLabel));
+  await p.click('Stop and transcribe');
+  await p.shows('Development transcription fixture');
+  const original = await p.evaluate(() => document.querySelector('#capture-transcript').value);
+  assert.match(original, /doubles defence/);
+  await p.field('#capture-transcript', edited);
+  assert.deepEqual(p.apiRequests.slice(requestStart), [route]);
+
+  p.failNextTranscription();
+  await p.click('Re-record');
+  await p.wait(() => /^Recording duration: [1-9]\d* seconds$/.test(document.querySelector('[aria-label^="Recording duration:"]')?.ariaLabel));
+  await p.click('Stop and transcribe');
+  await p.shows('Transcription unavailable for this test');
+  await p.click('Cancel');
+  await p.wait(value => document.querySelector('#capture-transcript')?.value === value, edited);
+  await p.click('Save without AI summary');
+  await p.wait(() => location.pathname.startsWith('/notes/') && location.pathname !== '/notes/new');
+  await p.shows(edited);
+  assert.deepEqual(p.apiRequests.slice(requestStart), [route, route]);
+  assert.deepEqual(p.apiResponses.slice(responseStart), [{ path: route, status: 200 }, { path: route, status: 503 }]);
+  console.log('PASS early stop transcribes once; cancel after failed re-record preserves and saves the edited transcript');
+
+  if (!autoCutoff) return;
+  await p.go('/lessons/lesson-nov17b-2026');
+  await p.click('Add lesson note');
+  await p.click('Record voice');
+  await p.shows('Recording stops automatically at 60 seconds');
+  await until(() => p.evaluate(() => /^Recording duration: (58|59) seconds$/.test(
+    document.querySelector('[aria-label^="Recording duration:"]')?.ariaLabel)), 'last seconds of automatic recording', 75000);
+  await p.shows('Development transcription fixture');
+  assert.match(await p.evaluate(() => document.querySelector('#capture-transcript').value), /doubles defence/);
+  assert.deepEqual(p.apiRequests.slice(requestStart), [route, route, route]);
+  assert.deepEqual(p.apiResponses.slice(responseStart), [{ path: route, status: 200 }, { path: route, status: 503 }, { path: route, status: 200 }]);
+  console.log('PASS full UI recording reaches the one-minute cutoff and submits once without pressing Stop');
+}
+
+async function manualSaveAtLimit(p) {
+  const note = 'I practiced low serves to the center line.';
+  const revision = note + ' My coach asked me to keep the backswing short.';
+  await p.go('/lessons/lesson-nov17a-2026');
+  await p.click('Add lesson note');
+  await p.field('#capture-text', note);
+  assert.deepEqual(p.apiRequests, []);
+  await p.click('Generate AI summary');
+  await p.shows('The request limit has been reached');
+  assert.deepEqual(p.apiResponses, [{ path: '/api/notes/summarize', status: 429 }]);
+  assert.equal(await p.evaluate(() => document.querySelector('#capture-text').value), note);
+
+  await p.field('#capture-text', revision);
+  await p.click('Save without AI summary');
+  await p.wait(() => location.pathname.startsWith('/notes/') && location.pathname !== '/notes/new');
+  await p.shows(revision);
+  const saved = await p.href();
+  await p.go('/notes');
+  await p.shows('Lesson Notes');
+  await p.go(saved);
+  await p.shows(revision);
+  assert.deepEqual(p.apiRequests, ['/api/notes/summarize']);
+  console.log('PASS 429 leaves the draft editable; manual save and a fresh load preserve the revised text with zero further API requests');
+}
+
 async function main() {
   const base = new URL(process.argv[2] || 'http://127.0.0.1:3000');
   if (!['localhost', '127.0.0.1', '[::1]'].includes(base.hostname) || base.protocol !== 'http:') throw Error('Use a local HTTP test server.');
@@ -209,13 +297,20 @@ async function main() {
   const profile = await fs.mkdtemp(path.join(os.tmpdir(), 'rallynote-smoke-'));
   let browser, page;
   try {
-    browser = spawn(executable, ['--headless=new', '--disable-extensions', '--disable-background-networking', '--disable-sync',
+    browser = spawn(executable, ['--headless=new', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required',
+      '--disable-extensions', '--disable-background-networking', '--disable-sync',
       '--no-first-run', '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1', '--user-data-dir=' + profile, 'about:blank'],
       { windowsHide: true, stdio: 'ignore' });
     const port = await until(async () => (await fs.readFile(path.join(profile, 'DevToolsActivePort'), 'utf8')).split(/\r?\n/)[0], 'Chrome debugging port');
     const tab = await fetch('http://127.0.0.1:' + port + '/json/new?about:blank', { method: 'PUT' }).then(r => r.json());
     page = await pageDriver(tab.webSocketDebuggerUrl, base.origin);
-    try { await scenarios(page); }
+    try {
+      if (process.argv.includes('--quota')) await manualSaveAtLimit(page);
+      else {
+        await scenarios(page);
+        await voiceRecording(page, process.argv.includes('--voice-cutoff'));
+      }
+    }
     catch (error) {
       const view = await page.evaluate(() => ({ path: location.pathname, visible: document.body.innerText.slice(0, 1100) })).catch(() => null);
       if (view) console.error('Current test page:', view, 'Browser errors:', page.errors, 'Blocked requests:', page.blocked);

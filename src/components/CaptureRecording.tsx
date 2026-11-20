@@ -1,8 +1,8 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { MAX_AUDIO_BYTES, MAX_AUDIO_SECONDS } from '@/lib/captureLimits';
-
-const audioFormats = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus', 'audio/webm'];
+import { startPcmRecorder } from '@/lib/browserRecording';
+import styles from '@/app/notes/note-layout.module.css';
 
 export default function CaptureRecording({ lessonLabel, onCancel, onTranscript }:
   { lessonLabel: string; onCancel: () => void; onTranscript: (text: string, fixture: boolean) => void }) {
@@ -10,128 +10,135 @@ export default function CaptureRecording({ lessonLabel, onCancel, onTranscript }
   const [error, setError] = useState('');
   const [elapsed, setElapsed] = useState(0);
   const [attempt, setAttempt] = useState(0);
-  const device = useRef<MediaRecorder | null>(null);
-  const stream = useRef<MediaStream | null>(null);
+  const [needsActivation, setNeedsActivation] = useState(false);
+  const context = useRef<AudioContext | null>(null);
+  const stop = useRef<(() => void) | null>(null);
   const recording = useRef<Blob | null>(null);
-  const current = useRef(false);
   const request = useRef<AbortController | null>(null);
-  const requesting = useRef(false);
+  const submitted = useRef(false);
   const accept = useRef(onTranscript);
   accept.current = onTranscript;
 
   async function transcribe(blob: Blob) {
-    if (requesting.current) return;
-    requesting.current = true;
+    if (submitted.current) return;
+    submitted.current = true;
     setPhase('transcribing');
     setError('');
-    const ctrl = new AbortController();
-    request.current = ctrl;
-    const timer = window.setTimeout(() => ctrl.abort(), 30000);
+    const controller = new AbortController();
+    request.current = controller;
+    const timer = window.setTimeout(() => controller.abort(), 30000);
     try {
-      if (!blob.size) throw new Error('No audio was recorded. Record again or type your notes.');
       if (blob.size > MAX_AUDIO_BYTES) throw new Error('Recording is too large. Record a shorter clip or type your notes.');
       const data = new FormData();
-      const extension = blob.type.includes('mp4') ? 'mp4' : blob.type.includes('ogg') ? 'ogg' : 'webm';
-      data.append('audio', blob, 'lesson.' + extension);
-      const response = await fetch('/api/voice/transcribe', { method: 'POST', body: data, signal: ctrl.signal });
-      if (!response.ok) throw new Error('Transcription is unavailable. Retry or type your notes.');
-      const result = await response.json();
-      if (typeof result.transcript !== 'string') throw new Error('Transcription is unavailable. Retry or type your notes.');
+      data.append('audio', blob, 'lesson.wav');
+      const response = await fetch('/api/voice/transcribe', { method: 'POST', body: data, signal: controller.signal });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        const fallback = response.status === 429 ? 'The transcription limit has been reached. Try again later or type your notes.'
+          : 'Transcription is unavailable. Retry or type your notes.';
+        throw new Error(typeof result?.error?.message === 'string' ? result.error.message : fallback);
+      }
+      if (typeof result?.transcript !== 'string') throw new Error('Transcription is unavailable. Retry or type your notes.');
       if (!result.transcript.trim()) throw new Error('No speech recognized. Record again or type your notes.');
-      if (current.current && !ctrl.signal.aborted) accept.current(result.transcript, result.fixture === true);
-    } catch (err) {
-      if (current.current) {
-        setError(ctrl.signal.aborted ? 'Transcription timed out. Retry or type your notes.' :
-          err instanceof Error ? err.message : 'Transcription is unavailable. Retry or type your notes.');
+      if (request.current === controller && !controller.signal.aborted) accept.current(result.transcript, result.fixture === true);
+    } catch (cause) {
+      if (request.current === controller) {
+        submitted.current = false; // A new attempt requires an explicit Retry or re-record.
+        setError(controller.signal.aborted ? 'Transcription timed out. Retry or type your notes.' :
+          cause instanceof Error ? cause.message : 'Transcription is unavailable. Retry or type your notes.');
         setPhase('failed');
       }
     } finally {
       clearTimeout(timer);
-      requesting.current = false;
+      if (request.current === controller) request.current = null;
     }
   }
 
   useEffect(() => {
-    let live = true;
-    let timer: ReturnType<typeof setInterval>;
-    current.current = true;
+    const capture = new AbortController();
+    let media: MediaStream | undefined;
+    let audio: AudioContext | undefined;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    let limitTimer: ReturnType<typeof setTimeout> | undefined;
+    stop.current = null;
+    submitted.current = false;
     recording.current = null;
     setError('');
     setElapsed(0);
+    setNeedsActivation(false);
     setPhase('starting');
+
+    function release() {
+      clearInterval(timer);
+      clearTimeout(limitTimer);
+      stop.current = null;
+      media?.getTracks().forEach(track => track.stop());
+      if (audio && audio.state !== 'closed') void audio.close().catch(() => {});
+      context.current = null;
+    }
+    function failure(message: string) {
+      release();
+      if (!capture.signal.aborted) { setError(message); setPhase('failed'); }
+    }
     async function start() {
       try {
-        if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-          throw new Error('Recording is unavailable in this browser. You can type your notes.');
+        if (!navigator.mediaDevices?.getUserMedia || typeof AudioContext === 'undefined' ||
+            typeof AudioWorkletNode === 'undefined') throw new Error('Audio capture is unavailable in this browser. You can type your notes.');
+        media = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } });
+        if (capture.signal.aborted) { media.getTracks().forEach(track => track.stop()); return; }
+        audio = new AudioContext();
+        context.current = audio;
+        if (audio.state !== 'running') {
+          setNeedsActivation(true);
+          await audio.resume();
+          if (capture.signal.aborted) return;
+          setNeedsActivation(false);
         }
-        const mimeType = audioFormats.find(mime => MediaRecorder.isTypeSupported(mime));
-        if (!mimeType) throw new Error('This browser does not support a compatible audio format. You can type your notes.');
-        const media = await navigator.mediaDevices.getUserMedia({ audio: true });
-        if (!live) { media.getTracks().forEach(track => track.stop()); return; }
-        stream.current = media;
-        const recorder = new MediaRecorder(media, { mimeType });
-        device.current = recorder;
-        const chunks: Blob[] = [];
-        recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
-        recorder.onstop = () => {
-          clearInterval(timer);
-          media.getTracks().forEach(track => track.stop());
-          if (!live) return;
-          const blob = new Blob(chunks, { type: recorder.mimeType || mimeType });
-          recording.current = blob;
-          void transcribe(blob);
-        };
-        recorder.onerror = () => {
-          recorder.onstop = null;
-          if (recorder.state !== 'inactive') recorder.stop();
-          media.getTracks().forEach(track => track.stop());
-          clearInterval(timer);
-          if (live) { setError('Recording stopped unexpectedly. Record again or type your notes.'); setPhase('failed'); }
-        };
-        recorder.start();
-        const started = Date.now();
-        timer = setInterval(() => {
-          const seconds = Math.floor((Date.now() - started) / 1000);
-          setElapsed(seconds);
-          if (seconds >= MAX_AUDIO_SECONDS && recorder.state === 'recording') { setPhase('transcribing'); recorder.stop(); }
-        }, 500);
+        const finish = await startPcmRecorder(audio, media, MAX_AUDIO_SECONDS, capture.signal,
+          blob => {
+            release();
+            if (capture.signal.aborted) return;
+            recording.current = blob;
+            void transcribe(blob);
+          },
+          () => failure('No audio was captured. Record again or type your notes.'),
+        );
+        if (capture.signal.aborted) return;
+        stop.current = finish;
+        const started = performance.now();
+        timer = setInterval(() => setElapsed(Math.min(MAX_AUDIO_SECONDS, Math.floor((performance.now() - started) / 1000))), 250);
+        // The audio thread independently caps the clip if the browser throttles timers.
+        limitTimer = setTimeout(finish, MAX_AUDIO_SECONDS * 1000);
         setPhase('recording');
-      } catch (err) {
-        if (!live) return;
-        stream.current?.getTracks().forEach(track => track.stop());
-        const denied = err instanceof Error && (err.name === 'NotAllowedError' || err.name === 'SecurityError');
-        setError(denied ? 'Microphone access denied. You can type your notes instead.' :
-          err instanceof Error && err.message.startsWith('This browser') ? err.message : 'Recording is unavailable. You can type your notes.');
-        setPhase('failed');
+      } catch (cause) {
+        if (capture.signal.aborted) return;
+        const denied = cause instanceof Error && ['NotAllowedError', 'SecurityError'].includes(cause.name);
+        failure(denied ? 'Microphone access denied. You can type your notes instead.'
+          : cause instanceof Error && cause.message.startsWith('Audio capture is unavailable') ? cause.message
+          : 'Recording is unavailable. Record again or type your notes.');
       }
     }
     void start();
     return () => {
-      live = false;
-      current.current = false;
-      request.current?.abort();
-      clearInterval(timer);
-      if (device.current) {
-        device.current.onstop = null;
-        device.current.onerror = null;
-        if (device.current.state !== 'inactive') device.current.stop();
-      }
-      stream.current?.getTracks().forEach(track => track.stop());
-      device.current = null;
-      stream.current = null;
+      capture.abort();
+      const pending = request.current;
+      request.current = null;
+      pending?.abort();
+      release();
       recording.current = null;
     };
   }, [attempt]);
 
   return <section aria-labelledby="record-heading">
     <h1 id="record-heading" className="page-title">Record Voice Note</h1>
-    <p>{lessonLabel}</p>
-    {phase === 'starting' && <p role="status">Waiting for microphone access…</p>}
+    <p className={styles.meta}>{lessonLabel}</p>
+    {(phase === 'starting' || phase === 'recording') && <p>Recording stops automatically at {MAX_AUDIO_SECONDS} seconds.</p>}
+    {phase === 'starting' && (needsActivation ?
+      <button type="button" className="btn-primary" onClick={() => { void context.current?.resume().catch(() => {}); }}>Start recording</button>
+      : <p role="status">Waiting for microphone access…</p>)}
     {phase === 'recording' && <>
-      <p aria-label="Recording duration">Recording · {Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, '0')}</p>
-      <button type="button" className="btn-primary" onClick={() => {
-        if (device.current?.state === 'recording') { setPhase('transcribing'); device.current.stop(); }
-      }}>Stop and transcribe</button>
+      <p role="timer" className={styles.recordingTimer} aria-label={`Recording duration: ${elapsed} seconds`}>Recording · {Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, '0')} / {Math.floor(MAX_AUDIO_SECONDS / 60)}:{String(MAX_AUDIO_SECONDS % 60).padStart(2, '0')}</p>
+      <button type="button" className="btn-primary" onClick={() => { setPhase('transcribing'); stop.current?.(); }}>Stop and transcribe</button>
     </>}
     {phase === 'transcribing' && <p role="status">Transcribing…</p>}
     {error && <p role="alert" className="field-error">{error}</p>}

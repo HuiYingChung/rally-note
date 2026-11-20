@@ -1,0 +1,139 @@
+import {
+  getIbmIamToken, IbmConfigError, IbmServiceError, isRecord, postIbmJson, serviceBaseUrl,
+  type BeforeDispatch,
+} from './ibmCloud';
+import { reserveProviderAttempt } from './rateLimiter';
+
+export { IbmConfigError as WatsonxConfigError, IbmServiceError as WatsonxError };
+
+export function getWatsonxConfig() {
+  const apiKey = process.env.WATSONX_APIKEY?.trim();
+  const projectId = process.env.WATSONX_PROJECT_ID?.trim();
+  const modelId = process.env.WATSONX_MODEL_ID?.trim();
+  if (!apiKey || !projectId || !modelId) {
+    throw new IbmConfigError('Configure WATSONX_APIKEY, WATSONX_PROJECT_ID and WATSONX_MODEL_ID for this project.');
+  }
+  return { apiKey, projectId, modelId, baseUrl: serviceBaseUrl(process.env.WATSONX_URL, 'WATSONX_URL') };
+}
+
+interface WatsonxChatMessage { role: 'system' | 'user' | 'assistant'; content: string }
+
+export async function watsonxChat(messages: WatsonxChatMessage[], systemPrompt?: string,
+  beforeDispatch: BeforeDispatch = reserveProviderAttempt): Promise<string> {
+  const { apiKey, baseUrl, modelId, projectId } = getWatsonxConfig();
+  const token = await getIbmIamToken(apiKey);
+  const body = JSON.stringify({
+    model_id: modelId, project_id: projectId,
+    messages: systemPrompt ? [{ role: 'system', content: systemPrompt }, ...messages] : messages,
+    max_completion_tokens: 1024, temperature: 0.1,
+  });
+  await beforeDispatch();
+  const data = await postIbmJson('IBM watsonx', baseUrl + '/ml/v1/text/chat?version=2024-05-31',
+    { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', Accept: 'application/json' }, body, 30_000);
+  const first = isRecord(data) && Array.isArray(data.choices) ? data.choices[0] : null;
+  if (!isRecord(first) || !isRecord(first.message) || typeof first.message.content !== 'string' ||
+      !first.message.content.trim() || first.finish_reason === 'length') {
+    throw new IbmServiceError('IBM watsonx returned an incomplete answer.');
+  }
+  return first.message.content.trim();
+}
+
+function modelObject(text: string): Record<string, unknown> {
+  // A single fenced object is acceptable. Reject leading prose, multiple objects and truncated output.
+  const fenced = /^```(?:json)?\s*\n([\s\S]*?)\n```$/i.exec(text);
+  try {
+    const parsed: unknown = JSON.parse(fenced ? fenced[1] : text);
+    if (isRecord(parsed)) return parsed;
+  } catch { /* Report malformed output without exposing the raw response. */ }
+  throw new IbmServiceError('IBM watsonx returned a malformed answer.');
+}
+
+function compareText(value: string): string {
+  return value.normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+function isTextList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every(s => typeof s === 'string' && s.trim());
+}
+
+export async function summarizeWithWatsonx(text: string, beforeDispatch?: BeforeDispatch) {
+  const system = 'Extract short practice topics and explicitly recorded coach reminders from this badminton note. ' +
+    'Return only {"practiceTopics":[...],"coachReminders":[...]}. Each entry must be an exact, contiguous excerpt ' +
+    'of the accepted note, in its original language. Return an empty array for any category without evidence.';
+  const result = modelObject(await watsonxChat([{ role: 'user', content: text }], system, beforeDispatch));
+  const { practiceTopics, coachReminders } = result;
+  const source = compareText(text);
+  if (Object.keys(result).length !== 2 || !isTextList(practiceTopics) || !isTextList(coachReminders) ||
+      ![...practiceTopics, ...coachReminders].every(item => source.includes(compareText(item)))) {
+    throw new IbmServiceError('IBM watsonx returned an invalid or unsupported summary.');
+  }
+  return { practiceTopics: practiceTopics.map(s => s.trim()), coachReminders: coachReminders.map(s => s.trim()) };
+}
+
+export async function findRelatedConceptWithWatsonx(text: string,
+  candidates: Array<{ id: string; passage: string; title: string }>, beforeDispatch?: BeforeDispatch,
+): Promise<{ matched: boolean; cardId?: string }> {
+  if (!candidates.length) return { matched: false };
+  const prompt = 'Select a retrieved teaching card only if its passage directly matches the lesson topic. ' +
+    'Return only {"cardId":"the matching ID"} or {"cardId":null}.';
+  const result = modelObject(await watsonxChat([{ role: 'user', content: JSON.stringify({ lessonNote: text, candidates }) }],
+    prompt, beforeDispatch));
+  if (Object.keys(result).length === 1) {
+    if (result.cardId === null) return { matched: false };
+    if (typeof result.cardId === 'string' && candidates.some(card => card.id === result.cardId)) {
+      return { matched: true, cardId: result.cardId };
+    }
+  }
+  throw new IbmServiceError('IBM watsonx returned an invalid teaching card citation.');
+}
+
+export async function checkQuestionWithWatsonx(question: string, passage: string, sourceId: string,
+  beforeDispatch?: BeforeDispatch): Promise<{ supported: boolean; answer?: string }> {
+  const prompt = 'Determine if the supplied passage answers the entire question. If so return only ' +
+    '{"supported":true,"sourceId":"the supplied ID","answer":"the complete passage copied verbatim"}. ' +
+    'If any part is unanswered, return only {"supported":false}.';
+  const result = modelObject(await watsonxChat([{ role: 'user', content: JSON.stringify({ question, passage, sourceId }) }],
+    prompt, beforeDispatch));
+  if (result.supported === false && Object.keys(result).length === 1) return { supported: false };
+  if (result.supported !== true || Object.keys(result).length !== 3 || result.sourceId !== sourceId ||
+      typeof result.answer !== 'string' || compareText(result.answer) !== compareText(passage)) {
+    throw new IbmServiceError('IBM watsonx returned an unsupported source citation.');
+  }
+  return { supported: true, answer: passage };
+}
+
+export async function suggestQuestionWithWatsonx(text: string, topicTitle?: string, beforeDispatch?: BeforeDispatch) {
+  const prompt = 'Return one short question the learner can ask their badminton coach about the supplied note. ' +
+    'Use only the supplied context. Return just the question, in the language of the note, without commentary.';
+  const result = await watsonxChat([{ role: 'user', content: JSON.stringify({ lessonNote: text, topicTitle }) }],
+    prompt, beforeDispatch);
+  if (result.length > 500 || /[\r\n]/.test(result) || !/[?？]$/.test(result)) {
+    throw new IbmServiceError('IBM watsonx returned an invalid question.');
+  }
+  return result;
+}
+
+function noteContainsFocus(note: string, focus: string): boolean {
+  const source = compareText(note);
+  const candidate = compareText(focus);
+  if (candidate === source) return true;
+  return source.match(/[^.!?。！？]+[.!?。！？]+|[^.!?。！？]+$/gu)?.some(s => s.trim() === candidate) ?? false;
+}
+
+export async function generateBriefWithWatsonx(targetDate: string, excerpts: Array<{ id: string; text: string }>,
+  beforeDispatch?: BeforeDispatch): Promise<{ focus: string; sourceNoteIds: string[] }> {
+  if (!excerpts.length) return { focus: 'No supporting lesson notes yet.', sourceNoteIds: [] };
+  const prompt = 'Select one complete practice cue from the supplied notes as a focus for the upcoming lesson. ' +
+    'Copy one complete sentence, including its punctuation, or a complete short note verbatim. Return only ' +
+    '{"focus":"exact note sentence","sourceNoteIds":["id"]}. Cite only notes that contain that exact sentence.';
+  const result = modelObject(await watsonxChat([{ role: 'user', content: JSON.stringify({ targetDate, excerpts }) }],
+    prompt, beforeDispatch));
+  const { focus, sourceNoteIds } = result;
+  const sources = new Map(excerpts.map(note => [note.id, note.text]));
+  if (Object.keys(result).length !== 2 || typeof focus !== 'string' || !focus.trim() || !isTextList(sourceNoteIds) ||
+      !sourceNoteIds.length || new Set(sourceNoteIds).size !== sourceNoteIds.length ||
+      !sourceNoteIds.every(id => sources.has(id) && noteContainsFocus(sources.get(id)!, focus))) {
+    throw new IbmServiceError('IBM watsonx returned an invalid or unsupported lesson focus.');
+  }
+  return { focus: focus.trim(), sourceNoteIds };
+}
