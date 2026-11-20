@@ -1,0 +1,18 @@
+.button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: var(--court);
+  background: transparent;
+  cursor: pointer;
+}
+
+.button:disabled { opacity: .35; }
+@media (hover: hover) {
+  .button:hover:enabled { background: var(--court); color: var(--paper); }
+}
+.button:active:enabled { background: var(--court); color: var(--paper); }

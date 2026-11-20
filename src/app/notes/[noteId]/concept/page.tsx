@@ -1,6 +1,7 @@
 'use client';
 import { Suspense, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import PagerButton from '@/components/PagerButton';
 import { useParams, usePathname, useSearchParams } from 'next/navigation';
 import { getNote, getLesson } from '@/lib/db';
 import type { LessonNote, Lesson } from '@/lib/types';
@@ -54,9 +55,9 @@ function Concept() {
     {note && cards.length === 0 && <p className="empty-state">No matching concept in the teaching library.</p>}
     {result && reference && <section className="card">
       {cards.length > 1 && <nav className={styles.cardNav} aria-label="Related teaching cards">
-        <button type="button" className="btn-link" disabled={cardIndex === 0} onClick={() => setCardIndex(i => i - 1)}>Previous card</button>
-        <span aria-live="polite"> Card {cardIndex + 1} of {cards.length} </span>
-        <button type="button" className="btn-link" disabled={cardIndex + 1 >= cards.length} onClick={() => setCardIndex(i => i + 1)}>Next card</button>
+        <PagerButton direction="previous" label="Previous card" disabled={cardIndex === 0} onClick={() => setCardIndex(i => i - 1)} />
+        <span aria-live="polite" aria-atomic="true">Card {cardIndex + 1} of {cards.length}</span>
+        <PagerButton direction="next" label="Next card" disabled={cardIndex + 1 >= cards.length} onClick={() => setCardIndex(i => i + 1)} />
       </nav>}
       <h2 className="section-title">{result.title}</h2>
       <p>{result.explanation}</p>
