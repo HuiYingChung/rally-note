@@ -18,6 +18,9 @@ coverage/
 bob-raw/
 docs/bob-runs/private/
 
+# Local demo materials
+/demo/
+
 # Tool and system files
 *.log
 .DS_Store
