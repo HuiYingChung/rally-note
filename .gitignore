@@ -1,6 +1,7 @@
 # Dependencies and build products
 node_modules/
 .next/
+/next-env.d.ts
 out/
 dist/
 coverage/

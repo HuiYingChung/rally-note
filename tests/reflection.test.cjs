@@ -1,0 +1,104 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { randomUUID } = require('node:crypto');
+const reflect = require('../src/app/api/notes/reflect/route');
+const draft = require('../src/app/api/notes/chat-draft/route');
+const { mergeLearnerContributions, REFLECTION_GREETING } = require('../src/lib/reflection-text');
+const watsonx = require('../src/lib/watsonx');
+const quota = require('../src/lib/rateLimiter');
+const { clearCache } = require('../src/lib/resultCache');
+
+const tutor = content => ({ role: 'tutor', content });
+const learner = content => ({ role: 'learner', content });
+const greeting = tutor(REFLECTION_GREETING);
+
+async function post(route, body, cookie) {
+  const headers = { 'content-type': 'application/json' };
+  if (cookie) headers.cookie = 'rallynote_learner=' + cookie;
+  const response = await route.POST(new Request('http://localhost', {
+    method: 'POST', headers, body: JSON.stringify(body),
+  }));
+  return { status: response.status, data: await response.json() };
+}
+
+test('draft shares preserve the original note once, including expansions and actual corrections', async () => {
+  const original = 'We both went for the shot down the middle.';
+  const expanded = original + ' I chose my forehand.';
+  const correction = 'Actually, I chose my backhand.';
+  const parts = [expanded, correction];
+  const history = [greeting, learner(expanded), tutor('What did you try next?'), learner(correction)];
+  const result = await post(draft, { existingText: original, history });
+  assert.deepEqual(result, { status: 200, data: { draft: expanded + '\n\n' + correction } });
+  assert.equal(result.data.draft, mergeLearnerContributions(original, parts));
+  assert.equal(mergeLearnerContributions('I trained both days.', ['rain', 'I trained both days.']),
+    'I trained both days.\n\nrain');
+  assert.equal(mergeLearnerContributions('First serve.\nSecond serve.', ['Second serve. Third serve.']),
+    'First serve.\nSecond serve.\n\nThird serve.');
+  assert.equal(mergeLearnerContributions('', ['My reach', 'My reaction']), 'My reach My reaction');
+});
+
+test('only delivered follow-ups consume rounds; the third answer can be drafted but never requests a fourth', async () => {
+  const history = [greeting, learner('I practised my serve.')];
+  for (let roundCount = 0; roundCount < 3; roundCount++) {
+    const response = await post(reflect, { history, roundCount });
+    assert.equal(response.status, 200);
+    assert.match(response.data.reply, /^[^?？]+\?$/u);
+    history.push(tutor(response.data.reply), learner('My next step ' + roundCount + '.'));
+  }
+  for (const roundCount of [2, 3]) assert.equal((await post(reflect, { history, roundCount })).status, 400);
+  assert.ok((await post(draft, { history })).data.draft.includes('My next step 2.'));
+  // A quick first share can reach the server before the greeting is displayed.
+  const quick = await post(reflect, { history: [learner('Which serve felt different?')], roundCount: 0 });
+  assert.equal(quick.status, 200);
+  assert.match(quick.data.reply, /^[^?？]+\?$/u);
+  assert.equal((await post(reflect, { history: [greeting, learner('Short serve')], roundCount: 0.5 })).status, 400);
+  assert.equal((await post(reflect, { history: [tutor('A misplaced follow-up?'), learner('A serve')], roundCount: 0 })).status, 400);
+  assert.equal((await post(reflect, { history: [greeting, learner('A serve'), learner('I felt late.')], roundCount: 0 })).status, 200);
+});
+
+test('invalid model output is never cached; the same learner can retry the same inputs', async t => {
+  const cookie = randomUUID();
+  const history = [greeting, learner('I sent the lift too far.')];
+  process.env.APP_AI_MODE = 'live';
+  t.after(() => { process.env.APP_AI_MODE = 'fixture'; clearCache(); });
+  t.mock.method(quota, 'activeConfig', () => ({ profile: 'local' }));
+  t.mock.method(watsonx, 'getWatsonxConfig', () => ({}));
+  const outputs = ['A statement.', 'Why? What would you do next?', 'What cue could help next time?',
+    'x'.repeat(1001), 'I sent my lift too far.'];
+  const chat = t.mock.method(watsonx, 'watsonxChat', async () => outputs.shift());
+  const followUp = () => post(reflect, { history, roundCount: 0 }, cookie);
+  assert.equal((await followUp()).status, 502);
+  assert.equal((await followUp()).status, 502);
+  const validReply = await followUp();
+  assert.deepEqual(validReply, { status: 200, data: { reply: 'What cue could help next time?' } });
+  assert.deepEqual(await followUp(), validReply);
+  const makeDraft = () => post(draft, { history }, cookie);
+  assert.equal((await makeDraft()).status, 502);
+  const validDraft = await makeDraft();
+  assert.deepEqual(validDraft, { status: 200, data: { draft: 'I sent my lift too far.' } });
+  assert.deepEqual(await makeDraft(), validDraft);
+  assert.equal(chat.mock.callCount(), 5);
+});
+
+test('live draft can retry a copied opening sentence and keeps a distinct learner correction', async t => {
+  const cookie = randomUUID();
+  const original = 'I chose my forehand.';
+  const expansion = 'We both went for the shot.';
+  const correction = 'Actually, I chose my backhand.';
+  const body = { existingText: original, history: [
+    greeting, learner(original + ' ' + expansion), tutor('What happened next?'), learner(correction),
+  ] };
+  const correctedDraft = [original, expansion, correction].join(' ');
+  const outputs = [original + '\n\n' + correctedDraft, correctedDraft];
+  process.env.APP_AI_MODE = 'live';
+  t.after(() => { process.env.APP_AI_MODE = 'fixture'; clearCache(); });
+  t.mock.method(quota, 'activeConfig', () => ({ profile: 'local' }));
+  t.mock.method(watsonx, 'getWatsonxConfig', () => ({}));
+  const chat = t.mock.method(watsonx, 'watsonxChat', async () => outputs.shift());
+  const makeDraft = () => post(draft, body, cookie);
+  assert.equal((await makeDraft()).status, 502);
+  const validDraft = await makeDraft();
+  assert.deepEqual(validDraft, { status: 200, data: { draft: correctedDraft } });
+  assert.deepEqual(await makeDraft(), validDraft);
+  assert.equal(chat.mock.callCount(), 2);
+});

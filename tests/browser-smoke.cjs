@@ -1,7 +1,6 @@
 // Run against a locally started production build with Node 22+ and a Chromium
 // browser. Example: node tests/browser-smoke.cjs http://127.0.0.1:3210
 // Pass --quota after the URL to verify manual saving against a local live server with exhausted quota.
-// Pass --voice-cutoff to also record for a full minute with the synthetic microphone.
 // Set CHROME_PATH to use another installed Chromium executable.
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
@@ -37,7 +36,8 @@ async function pageDriver(wsUrl, origin) {
   const socket = new WebSocket(wsUrl);
   await once(socket, 'open');
   let sequence = 0;
-  let failTranscription = false;
+  const failures = new Map();
+  const heldRequests = new Map();
   const pending = new Map();
   const errors = [], blocked = [], apiRequests = [], apiResponses = [];
   function call(method, params = {}) {
@@ -53,6 +53,8 @@ async function pageDriver(wsUrl, origin) {
       const ticket = pending.get(message.id);
       pending.delete(message.id);
       if (ticket) message.error ? ticket.reject(Error(message.error.message)) : ticket.resolve(message.result);
+    } else if (message.method === 'Page.javascriptDialogOpening' && message.params.type === 'beforeunload') {
+      void call('Page.handleJavaScriptDialog', { accept: true }).catch(error => errors.push(error.message));
     } else if (message.method === 'Network.requestWillBeSent') {
       const { request } = message.params;
       const url = new URL(request.url);
@@ -69,14 +71,19 @@ async function pageDriver(wsUrl, origin) {
       const { requestId, request } = message.params;
       // Navigating away can invalidate a previously paused resource request.
       const logUnexpected = error => { if (!/Invalid InterceptionId|not found/i.test(error.message)) errors.push(error.message); };
-      if (failTranscription && request.method === 'POST' && new URL(request.url).origin === origin &&
-          new URL(request.url).pathname === '/api/voice/transcribe') {
-        failTranscription = false;
-        const body = JSON.stringify({ error: { code: 'SERVER_ERROR', message: 'Transcription unavailable for this test.', retryable: true } });
+      const reqUrl = new URL(request.url);
+      const isLocal = reqUrl.origin === origin;
+      if (isLocal && request.method === 'POST' && failures.has(reqUrl.pathname)) {
+        const error = { code: 'SERVER_ERROR', message: failures.get(reqUrl.pathname), retryable: true };
+        failures.delete(reqUrl.pathname);
         void call('Fetch.fulfillRequest', { requestId, responseCode: 503,
-          responseHeaders: [{ name: 'Content-Type', value: 'application/json' }], body: Buffer.from(body).toString('base64'),
+          responseHeaders: [{ name: 'Content-Type', value: 'application/json' }], body: Buffer.from(JSON.stringify({ error })).toString('base64'),
         }).catch(logUnexpected);
-      } else if (new URL(request.url).origin === origin) void call('Fetch.continueRequest', { requestId }).catch(logUnexpected);
+      } else if (isLocal && request.method === 'POST' && heldRequests.has(reqUrl.pathname)) {
+        const release = heldRequests.get(reqUrl.pathname);
+        heldRequests.delete(reqUrl.pathname);
+        void release.then(() => call('Fetch.continueRequest', { requestId })).catch(logUnexpected);
+      } else if (isLocal) void call('Fetch.continueRequest', { requestId }).catch(logUnexpected);
       else {
         blocked.push(request.url);
         void call('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' }).catch(logUnexpected);
@@ -90,7 +97,7 @@ async function pageDriver(wsUrl, origin) {
     if (exceptionDetails) throw Error(exceptionDetails.exception?.description || exceptionDetails.text);
     return result.value;
   }
-  const wait = (fn, ...args) => until(() => evaluate(fn, ...args), JSON.stringify(args) || fn.name);
+  const wait = (fn, ...args) => until(() => evaluate(fn, ...args), args.length ? JSON.stringify(args) : fn.toString());
   async function go(route) {
     await call('Page.navigate', { url: origin + route });
     await wait(expected => location.pathname + location.search === expected, route);
@@ -116,8 +123,21 @@ async function pageDriver(wsUrl, origin) {
     }, selector, value);
   }
   const href = () => evaluate(() => location.pathname + location.search);
-  return { go, shows, click, field, evaluate, wait, href, close: () => socket.close(), errors, blocked, apiRequests, apiResponses,
-    failNextTranscription: () => { failTranscription = true; } };
+  function holdNextRequest(route) {
+    const { promise, resolve } = Promise.withResolvers();
+    heldRequests.set(route, promise);
+    return resolve;
+  }
+  async function press(key, keyCode) {
+    const event = { key, code: key, windowsVirtualKeyCode: keyCode };
+    // Chromium generates native Enter activation from its carriage-return keypress.
+    if (key === 'Enter') await call('Input.dispatchKeyEvent', { ...event, type: 'keyDown', text: '\r' });
+    else await call('Input.dispatchKeyEvent', { ...event, type: 'rawKeyDown' });
+    await call('Input.dispatchKeyEvent', { ...event, type: 'keyUp' });
+  }
+  return { go, shows, click, field, evaluate, wait, href, call, press, close: () => socket.close(),
+    errors, blocked, apiRequests, apiResponses, holdNextRequest,
+    failNextRequest: (route, message) => failures.set(route, message) };
 }
 
 async function scenarios(p) {
@@ -241,90 +261,178 @@ async function scenarios(p) {
   console.log('PASS cancellation archives resolved wording; deleting the archive preserves the event and original note');
 }
 
-async function voiceActivation(p) {
-  await p.go('/lessons/lesson-nov17a-2026');
-  await p.click('Add lesson note');
-  await p.shows('Voice recordings are limited to 60 seconds');
+async function chatTutor(p) {
+  const reflectRoute = '/api/notes/reflect';
+  const draftRoute = '/api/notes/chat-draft';
+  const chatButton = 'Chat with your AI tutor';
+  const finishButton = 'Finish & create note';
+  const composer = '#tutor-composer';
+  const greeting = "Hi! What's one moment from this lesson you'd like to talk through?";
   const requestStart = p.apiRequests.length;
-  await p.evaluate(() => {
-    const NativeAudioContext = window.AudioContext;
-    window.restoreTestAudioContext = () => { window.AudioContext = NativeAudioContext; delete window.restoreTestAudioContext; };
-    let attempts = 0;
-    window.AudioContext = class extends NativeAudioContext {
-      attempt = ++attempts;
-      resumeCalls = 0;
-      activated = false;
-      get state() { return !this.activated && super.state === 'running' ? 'suspended' : super.state; }
-      resume() {
-        this.resumeCalls++;
-        if (this.attempt === 1) return Promise.reject(new DOMException('Audio activation denied', 'NotAllowedError'));
-        // On retry the automatic resume never settles, even after the manual resume succeeds.
-        if (this.resumeCalls === 1) return new Promise(() => {});
-        return super.resume().then(() => { this.activated = true; });
-      }
-    };
-  });
-  try {
-    await p.click('Record voice');
-    await p.click('Start recording');
-    await p.wait(() => document.querySelector('[role="alert"]')?.textContent.includes('could not start audio'));
-    await p.click('Record again');
-    await p.click('Start recording');
-    await p.wait(() => /^Recording duration: [1-9]\d* seconds$/.test(document.querySelector('[role="timer"]')?.ariaLabel));
-    assert.deepEqual(p.apiRequests.slice(requestStart), []);
-    await p.click('Cancel');
-    await p.shows('Create Lesson Note');
-    assert.deepEqual(p.apiRequests.slice(requestStart), []);
-    console.log('PASS blocked audio activation reports an error; manual retry records with no API request before Stop');
-  } finally {
-    await p.evaluate(() => window.restoreTestAudioContext());
+
+  async function openEditor(lesson = 'lesson-nov17a-2026') {
+    await p.go('/lessons/' + lesson);
+    await p.click('Add lesson note');
+    await p.wait(() => !!document.querySelector('#capture-text'));
   }
-}
+  async function openChat() {
+    await p.click(chatButton);
+    await p.shows(greeting);
+  }
+  async function replyAfter(action, completedRounds) {
+    const from = p.apiResponses.length;
+    await action();
+    await until(() => p.apiResponses.slice(from).some(r => r.path === reflectRoute && r.status === 200),
+      'successful new response to follow-up ' + completedRounds);
+    await p.wait(count =>
+      !document.querySelector('[aria-label="AI tutor is typing"]') &&
+      document.querySelectorAll('[role="log"] .tutor-bubble').length === count + 1, completedRounds);
+  }
+  async function share(text) {
+    await p.field(composer, text);
+    await p.click('Send');
+  }
+  async function finishDraft() {
+    const from = p.apiResponses.length;
+    await p.click(finishButton);
+    await p.wait(() => !!document.querySelector('#capture-text'));
+    assert.deepEqual(p.apiResponses.slice(from).filter(r => r.path === draftRoute),
+      [{ path: draftRoute, status: 200 }]);
+    return p.evaluate(() => document.querySelector('#capture-text').value);
+  }
+  const transcript = () => p.evaluate(() => [...document.querySelectorAll('[role="log"] .learner-bubble, [role="log"] .tutor-bubble')]
+    .map(el => ({ role: el.classList.contains('learner-bubble') ? 'learner' : 'tutor', text: el.textContent })));
+  const setMotion = value => p.call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value }] });
 
-async function voiceRecording(p, autoCutoff = false) {
-  const route = '/api/voice/transcribe';
-  const requestStart = p.apiRequests.length;
-  const responseStart = p.apiResponses.length;
-  const edited = 'We worked on recovering beside my partner after lifting the shuttle.';
-  await p.go('/lessons/lesson-nov17a-2026');
-  await p.click('Add lesson note');
-  await p.shows('Voice recordings are limited to 60 seconds');
-  await p.click('Record voice');
-  await p.shows('Recording stops automatically at 60 seconds');
-  await p.wait(() => /^Recording duration: [1-9]\d* seconds$/.test(document.querySelector('[aria-label^="Recording duration:"]')?.ariaLabel));
-  await p.click('Stop and transcribe');
-  await p.shows('Development transcription fixture');
-  const original = await p.evaluate(() => document.querySelector('#capture-transcript').value);
-  assert.match(original, /doubles defence/);
-  await p.field('#capture-transcript', edited);
-  assert.deepEqual(p.apiRequests.slice(requestStart), [route]);
+  await p.call('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  await openEditor();
+  await p.shows(chatButton);
+  await p.shows('Answer up to three follow-up questions');
+  await p.field('#capture-text', 'Morning return practice direct save');
+  await p.click('Save without AI summary');
+  await p.shows('Morning return practice direct save');
+  await p.wait(() => location.pathname.startsWith('/notes/') && location.pathname !== '/notes/new');
+  assert.deepEqual(p.apiRequests.slice(requestStart), []);
+  console.log('PASS direct type-and-save makes zero AI calls');
 
-  p.failNextTranscription();
-  await p.click('Re-record');
-  await p.wait(() => /^Recording duration: [1-9]\d* seconds$/.test(document.querySelector('[aria-label^="Recording duration:"]')?.ariaLabel));
-  await p.click('Stop and transcribe');
-  await p.shows('Transcription unavailable for this test');
-  await p.click('Cancel');
-  await p.wait(value => document.querySelector('#capture-transcript')?.value === value, edited);
+  // Open from the existing editor by keyboard and exercise the normal-motion introduction.
+  const original = 'We both went for the shot down the middle.';
+  await openEditor();
+  await p.field('#capture-text', original);
+  await p.evaluate(() => document.querySelector('#capture-text').focus());
+  await p.press('Tab', 9);
+  assert.equal(await p.evaluate(() => document.activeElement?.innerText.trim()), chatButton);
+  await p.press('Enter', 13);
+  await p.wait(() => !!document.querySelector('.tutor-typing [aria-hidden="true"]'));
+  await p.shows(greeting);
+  assert.equal(await p.evaluate(() => window.innerWidth), 390);
+  assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+  await p.click('Use this as my opening share');
+  assert.equal(await p.evaluate(() => document.querySelector('#tutor-composer').value), original);
+  await p.click('Cancel chat');
+  await p.wait(() => !!document.querySelector('#capture-text'));
+  assert.equal(await p.evaluate(() => document.querySelector('#capture-text').value), original);
+  assert.deepEqual(p.apiRequests.slice(requestStart), []);
+  console.log('PASS keyboard opens the tutor at 390px; opening and cancelling preserve the original note with zero AI calls');
+
+  await setMotion('reduce');
+  await openEditor('lesson-nov17b-2026');
+  await p.field('#capture-text', original);
+  await openChat();
+  const expanded = original + ' I thought it was mine because it was on my forehand.';
+  const earlyAnswer = 'Next time I would listen for my partner.';
+  const release = p.holdNextRequest(reflectRoute);
+  let earlyDraft;
+  try {
+    await share(expanded);
+    await p.wait(() => !!document.querySelector('[aria-label="AI tutor is typing"]'));
+    assert.equal(await p.evaluate(() => document.querySelectorAll('.tutor-typing').length), 0);
+    await p.field(composer, earlyAnswer);
+    assert.equal(await p.evaluate(name => [...document.querySelectorAll('button')].find(b => b.innerText === name)?.disabled, finishButton), false);
+    earlyDraft = await finishDraft();
+  } finally { release(); }
+  assert.equal(earlyDraft.split(original).length - 1, 1, 'retain the overlapping original sentence once');
+  assert.ok(earlyDraft.includes('on my forehand') && earlyDraft.includes(earlyAnswer), 'include expanded note and unsent words');
+  await p.field('#capture-text', earlyDraft + ' (edited)');
+  await p.click('Save without AI summary');
+  await p.shows(earlyDraft.split(/\s+/).at(-1) + ' (edited)');
+  console.log('PASS early Finish includes unsent words and the expanded original once; reduced-motion pending status and editing work');
+
+  await setMotion('no-preference');
+  await openEditor();
+  await p.click(chatButton);
+  await p.wait(() => !!document.querySelector('.tutor-typing'));
+  const fromRestore = p.apiRequests.length;
+  const turns = ['I struggled with low serve placement.', 'I rushed my second serve.', 'I noticed my grip was tight.'];
+  // Enter during the opening animation must preserve both the greeting and the learner's first turn.
+  await replyAfter(async () => {
+    await p.field(composer, turns[0]);
+    const stillOpening = await p.evaluate(() => {
+      document.querySelector('#tutor-composer').focus();
+      return !!document.querySelector('.tutor-typing');
+    });
+    assert.ok(stillOpening, 'exercise the active greeting');
+    await p.press('Enter', 13);
+  }, 1);
+  const beforeReload = await transcript();
+  assert.equal(beforeReload[0].text, greeting);
+  assert.equal(beforeReload[1].text, turns[0]);
+  assert.match(beforeReload[2].text, /\?$/);
+  await p.field(composer, turns[1]);
+  // Wait for the old document to be replaced, even though the draft URL is unchanged.
+  await p.evaluate(() => { document.documentElement.dataset.beforeSmokeRefresh = 'yes'; });
+  await p.call('Page.reload');
+  await p.wait(() => document.documentElement && !document.documentElement.dataset.beforeSmokeRefresh && !!document.querySelector('#capture-text'));
+  await openChat();
+  assert.deepEqual(await transcript(), beforeReload, 'restore exact learner and tutor text, with a single greeting');
+  assert.equal(await p.evaluate(() => document.querySelector('#tutor-composer').value), turns[1]);
+  assert.deepEqual(p.apiRequests.slice(fromRestore), [reflectRoute], 'restoring does not replay the request');
+  console.log('PASS refresh restores sent learner text, the exact tutor reply and unsent input');
+
+  await replyAfter(() => p.click('Send'), 2);
+  await replyAfter(() => share(turns[2]), 3);
+  const tutorTurns = (await transcript()).filter(m => m.role === 'tutor');
+  const finalAnswer = 'I will ask my coach about the recovery step after serving.';
+  await share(finalAnswer);
+  await p.shows(finalAnswer);
+  const fullDraft = await finishDraft();
+  for (const text of [...turns, finalAnswer]) assert.ok(fullDraft.includes(text), 'include learner turn: ' + text);
+  for (const tutor of tutorTurns) assert.ok(!fullDraft.includes(tutor.text), 'exclude tutor wording from the saved note');
+  assert.deepEqual(p.apiRequests.slice(fromRestore), [reflectRoute, reflectRoute, reflectRoute, draftRoute],
+    'resume with the existing round count; final answer makes no fourth request');
   await p.click('Save without AI summary');
   await p.wait(() => location.pathname.startsWith('/notes/') && location.pathname !== '/notes/new');
-  await p.shows(edited);
-  assert.deepEqual(p.apiRequests.slice(requestStart), [route, route]);
-  assert.deepEqual(p.apiResponses.slice(responseStart), [{ path: route, status: 200 }, { path: route, status: 503 }]);
-  console.log('PASS early stop transcribes once; cancel after failed re-record preserves and saves the edited transcript');
+  await p.shows(finalAnswer);
+  console.log('PASS three follow-ups across refresh; the final answer reaches the saved note with no fourth request');
 
-  if (!autoCutoff) return;
-  await p.go('/lessons/lesson-nov17b-2026');
-  await p.click('Add lesson note');
-  await p.click('Record voice');
-  await p.shows('Recording stops automatically at 60 seconds');
-  await until(() => p.evaluate(() => /^Recording duration: (58|59) seconds$/.test(
-    document.querySelector('[aria-label^="Recording duration:"]')?.ariaLabel)), 'last seconds of automatic recording', 75000);
-  await p.shows('Development transcription fixture');
-  assert.match(await p.evaluate(() => document.querySelector('#capture-transcript').value), /doubles defence/);
-  assert.deepEqual(p.apiRequests.slice(requestStart), [route, route, route]);
-  assert.deepEqual(p.apiResponses.slice(responseStart), [{ path: route, status: 200 }, { path: route, status: 503 }, { path: route, status: 200 }]);
-  console.log('PASS full UI recording reaches the one-minute cutoff and submits once without pressing Stop');
+  await openEditor('lesson-nov17b-2026');
+  await openChat();
+  const fromFailure = p.apiRequests.length;
+  const recovered = 'I worked on net kills today.';
+  const later = 'My racket was too low.';
+  const unsent = 'I want to raise it earlier.';
+  const reflectError = 'Reflect unavailable for this test.';
+  const draftError = 'Draft unavailable for this test.';
+  p.failNextRequest(reflectRoute, reflectError);
+  await share(recovered);
+  await p.shows(reflectError);
+  assert.equal(await p.evaluate(() => document.querySelector('[aria-label="AI tutor is typing"]') !== null), false);
+  await replyAfter(() => p.click('Retry reply'), 1);
+  assert.deepEqual((await transcript()).filter(m => m.role === 'learner').map(m => m.text), [recovered]);
+  p.failNextRequest(reflectRoute, reflectError);
+  await share(later);
+  await p.shows(reflectError);
+  await p.field(composer, unsent);
+  p.failNextRequest(draftRoute, draftError);
+  await p.click(finishButton);
+  await p.shows(draftError);
+  await p.click('Create editable note from my answers');
+  await p.wait(() => !!document.querySelector('#capture-text'));
+  const manualNote = await p.evaluate(() => document.querySelector('#capture-text').value);
+  for (const text of [recovered, later, unsent]) assert.equal(manualNote.split(text).length - 1, 1, text);
+  assert.deepEqual(p.apiRequests.slice(fromFailure), [reflectRoute, reflectRoute, reflectRoute, draftRoute]);
+  assert.ok(!p.apiRequests.includes('/api/voice/transcribe'));
+  console.log('PASS retry reuses the failed learner turn; manual recovery after both services fail retains sent and unsent words');
 }
 
 async function manualSaveAtLimit(p) {
@@ -370,8 +478,7 @@ async function main() {
       if (process.argv.includes('--quota')) await manualSaveAtLimit(page);
       else {
         await scenarios(page);
-        await voiceActivation(page);
-        await voiceRecording(page, process.argv.includes('--voice-cutoff'));
+        await chatTutor(page);
       }
     }
     catch (error) {

@@ -1,0 +1,201 @@
+'use client';
+import { useEffect, useRef, useState } from 'react';
+import { MAX_REFLECTION_ROUNDS, REFLECTION_GREETING, mergeLearnerContributions } from '@/lib/reflection-text';
+import type { ChatMessage, WorkingState } from '@/lib/types';
+
+type ChatDraft = Pick<WorkingState, 'chatHistory' | 'chatRoundCount' | 'chatComposer'>;
+type Operation = 'reply' | 'draft';
+
+export interface TutorChatProps {
+  existingText: string;
+  history: ChatMessage[];
+  roundCount: number;
+  composer: string;
+  onChange: (patch: Partial<ChatDraft>, dirty?: boolean) => void;
+  onFinish: (draftText: string, history: ChatMessage[], roundCount: number) => void;
+  onCancel: () => void;
+  disabled?: boolean;
+  reducedMotion?: boolean;
+}
+
+const greeting: ChatMessage = { role: 'tutor', content: REFLECTION_GREETING };
+
+export default function TutorChat({
+  existingText, history, roundCount, composer, onChange, onFinish, onCancel,
+  disabled = false, reducedMotion = false,
+}: TutorChatProps) {
+  const startedWithComposer = useRef(!!composer);
+  const [pending, setPending] = useState<Operation | null>(null);
+  const [error, setError] = useState('');
+  const request = useRef<AbortController | null>(null);
+  const messagesEnd = useRef<HTMLDivElement>(null);
+  const showOpeningDots = !history.length && !reducedMotion && !startedWithComposer.current;
+  const hasShare = history.some(message => message.role === 'learner');
+  const lastWasLearner = history.at(-1)?.role === 'learner';
+  const atLimit = roundCount >= MAX_REFLECTION_ROUNDS;
+  const busyDraft = pending === 'draft';
+  const canFinish = hasShare && !busyDraft && !disabled;
+
+  // Keep the greeting first even when the learner sends before the animation ends.
+  const messages = history[0]?.content === REFLECTION_GREETING && history[0].role === 'tutor'
+    ? history : [greeting, ...history];
+
+  useEffect(() => {
+    if (history.length) return;
+    const greet = () => { if (!request.current) onChange({ chatHistory: [greeting] }, false); };
+    if (!showOpeningDots) { greet(); return; }
+    const timer = window.setTimeout(greet, 800);
+    return () => window.clearTimeout(timer);
+  }, [history.length, showOpeningDots, onChange]);
+
+  useEffect(() => () => {
+    request.current?.abort();
+    request.current = null;
+  }, []);
+
+  useEffect(() => {
+    messagesEnd.current?.scrollIntoView({ behavior: reducedMotion ? 'instant' : 'smooth' });
+  }, [history, pending, showOpeningDots, reducedMotion]);
+
+  async function submit(operation: Operation, turns: ChatMessage[]) {
+    // Finish can supersede a pending reply. Discard that request's eventual result.
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    setPending(operation);
+    setError('');
+    const timer = window.setTimeout(() => controller.abort(), 30_000);
+    const drafting = operation === 'draft';
+    try {
+      const response = await fetch(drafting ? '/api/notes/chat-draft' : '/api/notes/reflect', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify(drafting ? { history: turns, existingText } : { history: turns, roundCount }),
+      });
+      const result = await response.json().catch(() => null);
+      if (request.current !== controller) return;
+      if (controller.signal.aborted) throw new Error('Request timed out.');
+      if (!response.ok) throw new Error(result?.error?.message || 'The service is unavailable.');
+      const text = drafting ? result?.draft : result?.reply;
+      if (typeof text !== 'string' || !text.trim()) throw new Error('The service returned an empty response.');
+      if (drafting) {
+        onFinish(text, turns, roundCount);
+      } else {
+        // A reply only updates the conversation; the learner can keep typing in the meantime.
+        onChange({ chatHistory: [...turns, { role: 'tutor', content: text }], chatRoundCount: roundCount + 1 });
+      }
+    } catch (cause) {
+      if (request.current !== controller) return;
+      if (controller.signal.aborted) {
+        setError(drafting ? 'Note creation timed out.' : 'Your tutor did not reply in time.');
+      } else {
+        setError(cause instanceof Error ? cause.message : 'The service is unavailable.');
+      }
+    } finally {
+      window.clearTimeout(timer);
+      if (request.current === controller) {
+        request.current = null;
+        setPending(null);
+      }
+    }
+  }
+
+  function send() {
+    const content = composer.trim();
+    if (!content || disabled || request.current || lastWasLearner) return;
+    const turns: ChatMessage[] = [...messages, { role: 'learner', content }];
+    // Save the turn and clear the composer together, before contacting the service.
+    onChange({ chatHistory: turns, chatRoundCount: roundCount, chatComposer: '' });
+    setError('');
+    if (!atLimit) void submit('reply', turns);
+  }
+
+  function turnsForNote(): ChatMessage[] {
+    const content = composer.trim();
+    return content ? [...messages, { role: 'learner', content }] : messages;
+  }
+
+  function finish() {
+    if (canFinish) void submit('draft', turnsForNote());
+  }
+
+  function useMyAnswers() {
+    const turns = turnsForNote();
+    const parts = turns.filter(turn => turn.role === 'learner').map(turn => turn.content);
+    onFinish(mergeLearnerContributions(existingText, parts), turns, roundCount);
+  }
+
+  function cancel() {
+    request.current?.abort();
+    request.current = null;
+    onCancel();
+  }
+
+  const showTyping = showOpeningDots || pending === 'reply';
+  const canRetry = lastWasLearner && !atLimit && !pending && !disabled;
+
+  return (
+    <section aria-label="Chat with your AI tutor" style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+      <div role="log" aria-live="polite" aria-atomic="false" aria-label="Tutor conversation"
+        style={{ display: 'flex', flexDirection: 'column', gap: '.75rem', minHeight: '6rem' }}>
+        {!showOpeningDots && messages.map((msg, i) => (
+          <div key={i} className={msg.role === 'tutor' ? 'tutor-bubble' : 'learner-bubble'}>{msg.content}</div>
+        ))}
+        {showTyping && (
+          <div className={reducedMotion ? 'tutor-bubble' : 'tutor-bubble tutor-typing'}
+            role="status" aria-label="AI tutor is typing">
+            {reducedMotion ? 'AI tutor is typing…' :
+              <span aria-hidden="true" className="tutor-dots"><span /><span /><span /></span>}
+          </div>
+        )}
+        <div ref={messagesEnd} />
+      </div>
+
+      {error && <p className="field-error" role="alert">{error}</p>}
+
+      {!hasShare && existingText.trim() && (
+        <div style={{ fontSize: '.9375rem' }}>
+          <p style={{ margin: '0 0 .3rem' }}>Your existing note:</p>
+          <p style={{ margin: '0 0 .5rem', fontStyle: 'italic', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+            {existingText.trim().slice(0, 300)}{existingText.trim().length > 300 ? '…' : ''}
+          </p>
+          <button type="button" className="btn-link" onClick={() => onChange({ chatComposer: existingText.trim() })}
+            disabled={disabled || busyDraft || !!composer.trim()}>
+            Use this as my opening share
+          </button>
+        </div>
+      )}
+
+      <div className="form-group" style={{ margin: 0 }}>
+        <label htmlFor="tutor-composer" className="sr-only">Your message</label>
+        <textarea id="tutor-composer" rows={3} value={composer} disabled={disabled || busyDraft}
+          onChange={e => onChange({ chatComposer: e.target.value })}
+          onKeyDown={e => {
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              send();
+            }
+          }}
+          placeholder={atLimit ? 'Type your final answer…' : 'Type your answer… (Enter to send)'}
+          aria-label="Your message to the AI tutor" />
+      </div>
+
+      <div style={{ display: 'grid', gap: '.5rem' }}>
+        <button type="button" className="btn-secondary" onClick={send}
+          disabled={disabled || !!pending || !composer.trim() || lastWasLearner}>
+          Send
+        </button>
+        {canRetry && <button type="button" className="btn-secondary"
+          onClick={() => { if (!request.current) void submit('reply', messages); }}>Retry reply</button>}
+        {hasShare && <button type="button" className="btn-primary" onClick={finish} disabled={!canFinish}>
+          {busyDraft ? 'Creating note…' : 'Finish & create note'}
+        </button>}
+        {error && canFinish && <button type="button" className="btn-secondary" onClick={useMyAnswers}>
+          Create editable note from my answers
+        </button>}
+        <button type="button" className="btn-secondary" onClick={cancel} disabled={disabled}>Cancel chat</button>
+      </div>
+    </section>
+  );
+}
