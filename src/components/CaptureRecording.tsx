@@ -133,21 +133,24 @@ export default function CaptureRecording({ lessonLabel, onCancel, onTranscript }
     <h1 id="record-heading" className="page-title">Record Voice Note</h1>
     <p className={styles.meta}>{lessonLabel}</p>
     {(phase === 'starting' || phase === 'recording') && <p>Recording stops automatically at {MAX_AUDIO_SECONDS} seconds.</p>}
-    {phase === 'starting' && (needsActivation ?
-      <button type="button" className="btn-primary" onClick={() => { void context.current?.resume().catch(() => {}); }}>Start recording</button>
-      : <p role="status">Waiting for microphone access…</p>)}
-    {phase === 'recording' && <>
+    {phase === 'starting' && !needsActivation && <p role="status">Waiting for microphone access…</p>}
+    {phase === 'recording' &&
       <p role="timer" className={styles.recordingTimer} aria-label={`Recording duration: ${elapsed} seconds`}>Recording · {Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, '0')} / {Math.floor(MAX_AUDIO_SECONDS / 60)}:{String(MAX_AUDIO_SECONDS % 60).padStart(2, '0')}</p>
-      <button type="button" className="btn-primary" onClick={() => { setPhase('transcribing'); stop.current?.(); }}>Stop and transcribe</button>
-    </>}
+    }
     {phase === 'transcribing' && <p role="status">Transcribing…</p>}
     {error && <p role="alert" className="field-error">{error}</p>}
-    {phase === 'failed' && <>
-      {recording.current && <button type="button" className="btn-secondary" onClick={() => {
-        if (recording.current) void transcribe(recording.current);
-      }}>Retry transcription</button>}
-      <button type="button" className="btn-secondary" onClick={() => setAttempt(value => value + 1)}>Record again</button>
-    </>}
-    <button type="button" className="btn-secondary" onClick={onCancel}>Cancel</button>
+    <div className={styles.actions}>
+      {phase === 'starting' && needsActivation &&
+        <button type="button" className="btn-primary" onClick={() => { void context.current?.resume().catch(() => {}); }}>Start recording</button>}
+      {phase === 'recording' &&
+        <button type="button" className="btn-primary" onClick={() => { setPhase('transcribing'); stop.current?.(); }}>Stop and transcribe</button>}
+      {phase === 'failed' && <>
+        {recording.current && <button type="button" className="btn-secondary" onClick={() => {
+          if (recording.current) void transcribe(recording.current);
+        }}>Retry transcription</button>}
+        <button type="button" className="btn-secondary" onClick={() => setAttempt(value => value + 1)}>Record again</button>
+      </>}
+      <button type="button" className="btn-secondary" onClick={onCancel}>Cancel</button>
+    </div>
   </section>;
 }
