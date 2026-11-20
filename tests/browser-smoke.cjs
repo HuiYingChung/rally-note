@@ -183,8 +183,22 @@ async function scenarios(p) {
   await p.click('Save question');
   await p.shows(wording);
   await p.go('/questions');
-  await p.click('Resolved', wording);
-  await p.wait(w => [...document.querySelectorAll('article')].find(a => a.textContent.includes(w))?.querySelector('button[aria-pressed="true"]')?.textContent.trim() === 'Resolved', wording);
+  const waitForSwitch = (status, click = false) => p.wait((text, expected, activate) => {
+    const group = document.querySelector('section[aria-labelledby="group-' + expected + '"]');
+    const row = [...(group?.querySelectorAll('article') || [])].find(article => article.querySelector('h3')?.textContent === text);
+    const control = row?.querySelector('button[role="switch"]:enabled');
+    if (control?.getAttribute('aria-checked') !== String(expected === 'resolved')) return false;
+    if (activate) control.click();
+    return true;
+  }, wording, status, click);
+  await waitForSwitch('open', true);
+  await waitForSwitch('resolved', true);
+  await waitForSwitch('open', true);
+  await waitForSwitch('resolved');
+  await p.go(source);
+  await p.shows(wording);
+  await p.go('/questions');
+  await waitForSwitch('resolved');
   await p.click('Remove from list', wording);
   await p.shows('Kept as resolved in lesson notes.');
   await p.go(source);

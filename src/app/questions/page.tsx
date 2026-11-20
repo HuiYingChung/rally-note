@@ -5,7 +5,6 @@ import { useSearchParams } from 'next/navigation';
 import { changeQuestion, listQuestionsForNote, undoQuestionChange, type QuestionUndo } from '@/lib/question-store';
 import { formatDisplayDate, formatDisplayTime } from '@/lib/clock';
 import { safeReturn, withReturn } from '@/lib/navigation';
-import type { QuestionStatus } from '@/lib/types';
 import styles from './questions.module.css';
 
 type QuestionRow = Awaited<ReturnType<typeof listQuestionsForNote>>[number];
@@ -30,6 +29,15 @@ function QuestionsContent() {
   const [busy, setBusy] = useState(false);
   const locked = useRef(false);
   const request = useRef(0);
+  const keyboardSwitch = useRef<string | null>(null);
+
+  // A question changes sections when toggled, so its focused switch is remounted.
+  useEffect(() => {
+    if (busy || !keyboardSwitch.current) return;
+    const id = keyboardSwitch.current;
+    keyboardSwitch.current = null;
+    if (document.activeElement === document.body) document.getElementById(id)?.focus();
+  }, [busy, rows]);
 
   const reload = useCallback(async () => {
     const version = ++request.current;
@@ -90,16 +98,17 @@ function QuestionsContent() {
           <h2 className="section-title" id={'group-' + status}>{status === 'open' ? 'Open' : 'Resolved'} ({items.length})</h2>
           {items.length === 0 && <p>No {status} questions.</p>}
           {items.map(q => <article key={q.id} className={'card ' + styles.row}>
-            <h3>{q.wording}</h3>
+            <h3 id={'question-' + q.id}>{q.wording}</h3>
             {q.sourceLesson && <p className={styles.source}>{formatDisplayDate(q.sourceLesson.date)} · {formatDisplayTime(q.sourceLesson.time)}</p>}
-            <div role="group" aria-label={'Status for ' + q.wording} className={styles.selector}>
-              {(['open', 'resolved'] as QuestionStatus[]).map(option =>
-                <button key={option} type="button" disabled={busy} aria-pressed={status === option}
-                  onClick={() => { if (status !== option) void act(() => changeQuestion(q.id, option)); }}>
-                  {option === 'open' ? 'Open' : 'Resolved'}
-                </button>
-              )}
-            </div>
+            <button type="button" role="switch" id={'question-status-' + q.id} className={styles.statusSwitch}
+              aria-checked={status === 'resolved'} aria-describedby={'question-' + q.id} disabled={busy}
+              onClick={event => {
+                if (event.detail === 0) keyboardSwitch.current = event.currentTarget.id;
+                void act(() => changeQuestion(q.id, status === 'open' ? 'resolved' : 'open'));
+              }}>
+              <span className={styles.switchTrack} aria-hidden="true" />
+              Resolved
+            </button>
             <button type="button" className="btn-link" disabled={busy}
               onClick={() => void act(() => changeQuestion(q.id, 'remove'))}>Remove from list</button>
           </article>)}
