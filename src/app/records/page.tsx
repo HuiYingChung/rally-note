@@ -80,7 +80,7 @@ function RecordsContent() {
       ) : filtered.length === 0 ? (
         <p className="empty-state">No lessons match these filters.</p>
       ) : (
-        <ul className={styles.records} role="list">
+        <ul role="list">
           {filtered.map(lesson => {
             const status = effectiveLessonStatus(lesson, at);
             return (
