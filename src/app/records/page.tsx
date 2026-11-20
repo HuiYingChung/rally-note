@@ -80,18 +80,20 @@ function RecordsContent() {
       ) : filtered.length === 0 ? (
         <p className="empty-state">No lessons match these filters.</p>
       ) : (
-        filtered.map(l => (
-          <article key={l.id} className={`card ${styles.record}`}>
-            <div className={styles.session}>
-              <h2 className="card-title">{formatDisplayDate(l.date)} · {formatDisplayTime(l.time)}</h2>
-              <p className="meta">{l.coach} · {l.location}</p>
-              <span className={`status-badge status-${effectiveLessonStatus(l, at)}`}>{effectiveLessonStatus(l, at).replace(/^./, char => char.toUpperCase())}</span>
-            </div>
-            <Link href={withReturn(`/lessons/${l.id}`, currentUrl)} className="btn-secondary">
-              View
-            </Link>
-          </article>
-        ))
+        <ul className={styles.records} role="list">
+          {filtered.map(lesson => {
+            const status = effectiveLessonStatus(lesson, at);
+            return (
+              <li key={lesson.id}>
+                <Link className={styles.record} href={withReturn(`/lessons/${lesson.id}`, currentUrl)}>
+                  <h2 className="card-title">{formatDisplayDate(lesson.date)} · {formatDisplayTime(lesson.time)}</h2>
+                  <p className="meta">{lesson.coach} · {lesson.location}</p>
+                  <span className={`status-badge status-${status}`}>{status.replace(/^./, char => char.toUpperCase())}</span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
       )}
     </main>
   );

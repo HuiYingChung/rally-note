@@ -166,7 +166,12 @@ async function scenarios(p) {
   await p.click('Save plan');
   await p.wait(() => location.pathname === '/calendar');
   await p.go('/records?date=2099-06-18');
-  await p.click('View', 'Smoke court');
+  await p.wait(() => {
+    const record = [...document.querySelectorAll('li a')].find(link => link.innerText.includes('Smoke court'));
+    if (!record) return false;
+    record.click();
+    return true;
+  });
   await p.wait(() => location.pathname.startsWith('/lessons/') && location.pathname !== '/lessons/new');
   const futureRecord = await p.href();
   const lessonId = new URL(futureRecord, 'http://localhost').pathname.split('/').pop();
@@ -186,8 +191,10 @@ async function scenarios(p) {
   const waitForSwitch = (status, click = false) => p.wait((text, expected, activate) => {
     const group = document.querySelector('section[aria-labelledby="group-' + expected + '"]');
     const row = [...(group?.querySelectorAll('article') || [])].find(article => article.querySelector('h3')?.textContent === text);
-    const control = row?.querySelector('button[role="switch"]:enabled');
+    const control = row?.querySelector('button[role="switch"]:not([aria-disabled="true"])');
     if (control?.getAttribute('aria-checked') !== String(expected === 'resolved')) return false;
+    if (control.innerText.trim() !== (expected === 'open' ? 'Open' : 'Resolved')) return false;
+    if (document.querySelector('.undo-banner button')) return false;
     if (activate) control.click();
     return true;
   }, wording, status, click);
@@ -206,6 +213,7 @@ async function scenarios(p) {
   await p.wait(w => [...document.querySelectorAll('.status-resolved')].some(s => s.parentElement.innerText.includes(w)), wording);
   await p.go('/questions');
   await p.click('Undo');
+  await waitForSwitch('resolved');
   await p.wait(w => [...document.querySelectorAll('article')].filter(row => row.innerText.includes(w)).length === 1, wording);
   console.log('PASS contextual question → no match → save, remove, retain on source and Undo');
 

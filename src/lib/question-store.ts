@@ -3,7 +3,6 @@ import { lessonStartMs, nowMs } from './clock';
 import type { CoachQuestion, Lesson, QuestionStatus } from './types';
 
 interface SavedQuestion extends CoachQuestion {
-  statusRevision?: string;
   visibilityRevision?: string;
 }
 
@@ -18,10 +17,9 @@ export type QuestionUndo = {
   questionId: string;
   revision: string;
   message: string;
-} & (
-  | { field: 'status'; previous: QuestionStatus }
-  | { field: 'visibility'; previous: boolean }
-);
+  field: 'visibility';
+  previous: true;
+};
 
 function notifyQuestionChange() {
   if (typeof window === 'undefined') return;
@@ -102,17 +100,15 @@ export async function changeQuestion(id: string, action: QuestionStatus | 'remov
   if (!q || !q.listVisible || q.status === action) { await tx.done; return null; }
   const linkStore = tx.objectStore('noteQuestionLinks');
   const links = await linkStore.index('by-question').getAll(id);
-  const revision = crypto.randomUUID();
-  let undo: QuestionUndo;
+  let undo: QuestionUndo | null = null;
   if (action === 'remove') {
+    const revision = crypto.randomUUID();
     undo = { questionId: id, field: 'visibility', previous: true, revision,
       message: links.length ? `Removed from list. Kept as ${q.status} in lesson notes.` : 'Removed from list.' };
     q.listVisible = false;
     q.visibilityRevision = revision;
   } else {
-    undo = { questionId: id, field: 'status', previous: q.status, revision, message: `Moved to ${action}.` };
     q.status = action;
-    q.statusRevision = revision;
     for (const link of links) await linkStore.put({ ...link, status: action });
   }
   await questions.put({ ...q, updatedAt: at });
@@ -122,21 +118,14 @@ export async function changeQuestion(id: string, action: QuestionStatus | 'remov
 }
 
 export async function undoQuestionChange(undo: QuestionUndo, at = nowMs()): Promise<boolean> {
+  if (undo.field !== 'visibility' || undo.previous !== true || !undo.revision) return false;
   const db = await getDB();
-  const tx = db.transaction(['coachQuestions', 'noteQuestionLinks'], 'readwrite');
-  const questions = tx.objectStore('coachQuestions');
-  const q: SavedQuestion | undefined = await questions.get(undo.questionId);
-  const revisionField = undo.field === 'status' ? 'statusRevision' : 'visibilityRevision';
-  if (!q || q[revisionField] !== undo.revision) { await tx.done; return false; }
-  if (undo.field === 'status') {
-    q.status = undo.previous;
-    const store = tx.objectStore('noteQuestionLinks');
-    for (const link of await store.index('by-question').getAll(q.id)) await store.put({ ...link, status: q.status });
-  } else {
-    q.listVisible = undo.previous;
-  }
-  q[revisionField] = crypto.randomUUID();
-  await questions.put({ ...q, updatedAt: at });
+  const tx = db.transaction('coachQuestions', 'readwrite');
+  const q: SavedQuestion | undefined = await tx.store.get(undo.questionId);
+  if (!q || q.listVisible || q.visibilityRevision !== undo.revision) { await tx.done; return false; }
+  q.listVisible = true;
+  q.visibilityRevision = crypto.randomUUID();
+  await tx.store.put({ ...q, updatedAt: at });
   await tx.done;
   notifyQuestionChange();
   return true;
