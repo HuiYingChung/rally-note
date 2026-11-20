@@ -6,23 +6,6 @@
 }
 
 .month h2 { margin: 0; text-align: center; }
-.monthButton {
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  color: var(--court);
-  background: transparent;
-  cursor: pointer;
-}
-
-@media (hover: hover) {
-  .monthButton:hover { background: var(--court); color: var(--paper); }
-}
-.monthButton:active { background: var(--court); color: var(--paper); }
 
 .legend, .legend > span {
   display: flex;

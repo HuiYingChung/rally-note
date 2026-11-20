@@ -2,6 +2,7 @@
 import { Suspense, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
+import PagerButton from '@/components/PagerButton';
 import { getAllLessons, getAllNotes } from '@/lib/db';
 import type { Lesson, LessonNote } from '@/lib/types';
 import { formatDisplayDate, formatDisplayTime, nextScheduledLesson, toLocalDate } from '@/lib/clock';
@@ -70,17 +71,9 @@ function CalendarContent() {
 
       {loadError && <p role="alert">Could not load your lessons. Please reload to try again.</p>}
       <div className={styles.month}>
-        <button type="button" className={styles.monthButton} aria-label="Previous month" onClick={() => moveMonth(-1)}>
-          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
-            <path d="M12 1 2 8l10 7Z" />
-          </svg>
-        </button>
+        <PagerButton direction="previous" label="Previous month" onClick={() => moveMonth(-1)} />
         <h2 className="section-title" aria-live="polite">{monthName}</h2>
-        <button type="button" className={styles.monthButton} aria-label="Next month" onClick={() => moveMonth(1)}>
-          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
-            <path d="m4 1 10 7-10 7Z" />
-          </svg>
-        </button>
+        <PagerButton direction="next" label="Next month" onClick={() => moveMonth(1)} />
       </div>
 
       <div className={styles.grid}>

@@ -21,8 +21,8 @@
 .excerpt h2 { color: inherit; margin: 0 0 .5rem; }
 .excerpt .meta { margin-bottom: .5rem; }
 .prose { white-space: pre-wrap; overflow-wrap: anywhere; }
-.cardNav { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem 1rem; }
-.cardNav span { font-size: .9375rem; }
+.cardNav { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; }
+.cardNav span { text-align: center; font-size: .9375rem; }
 .reference {
   display: grid;
   gap: .35rem;
