@@ -29,9 +29,9 @@
 
 .control select:focus-visible + .display { outline: 3px solid var(--court); outline-offset: 3px; }
 .control select:disabled { cursor: not-allowed; }
-.control select:disabled + .display { border-style: dashed; }
+.control select:disabled + .display, button:disabled > .display { border-style: dashed; }
 @media (forced-colors: active) {
   .display { color: ButtonText; background: ButtonFace; }
   .control select:focus-visible + .display { outline-color: Highlight; }
-  .control select:disabled + .display { color: GrayText; }
+  .control select:disabled + .display, button:disabled > .display { color: GrayText; }
 }
