@@ -1,5 +1,8 @@
 .filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr)); column-gap: .75rem; }
 .historyLinks { display: grid; justify-items: start; gap: .4rem; margin-bottom: 1.25rem; }
-.record { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .8rem; }
-.session { min-width: 0; flex: 1 1 13.5rem; }
-.record a { width: auto; }
+.records > li + li { border-block-start: 1px solid color-mix(in srgb, var(--court) 28%, var(--paper)); }
+.record { display: block; padding-block: .85rem; color: inherit; }
+.record h2 { text-decoration: underline; text-underline-offset: .16em; }
+@media (hover: hover) {
+  .record:hover { background: color-mix(in srgb, var(--court) 6%, var(--paper)); }
+}

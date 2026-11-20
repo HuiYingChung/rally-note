@@ -29,14 +29,16 @@ function QuestionsContent() {
   const [busy, setBusy] = useState(false);
   const locked = useRef(false);
   const request = useRef(0);
-  const keyboardSwitch = useRef<string | null>(null);
+  const keyboardSwitch = useRef<{ id: string; checked: boolean } | null>(null);
 
   // A question changes sections when toggled, so its focused switch is remounted.
   useEffect(() => {
-    if (busy || !keyboardSwitch.current) return;
-    const id = keyboardSwitch.current;
+    const pending = keyboardSwitch.current;
+    if (busy || !pending) return;
+    const control = document.getElementById(pending.id);
+    if (control?.getAttribute('aria-checked') !== String(pending.checked)) return;
     keyboardSwitch.current = null;
-    if (document.activeElement === document.body) document.getElementById(id)?.focus();
+    if (document.activeElement === document.body) control.focus();
   }, [busy, rows]);
 
   const reload = useCallback(async () => {
@@ -54,8 +56,9 @@ function QuestionsContent() {
     void reload();
     try {
       const saved = JSON.parse(sessionStorage.getItem(undoKey) || 'null');
-      if (saved?.questionId && saved.revision && typeof saved.message === 'string' &&
-          (saved.field === 'status' || saved.field === 'visibility')) setUndo(saved);
+      if (saved?.field === 'visibility' && saved.previous === true && saved.questionId && saved.revision &&
+          typeof saved.message === 'string') setUndo(saved);
+      else if (saved) storeUndo(null);
     } catch { /* A missing or expired notice can be ignored. */ }
     const refresh = () => { void reload(); };
     window.addEventListener('focus', refresh);
@@ -70,17 +73,23 @@ function QuestionsContent() {
     };
   }, [reload]);
 
-  async function act(operation: () => Promise<QuestionUndo | null>) {
+  function rememberRemoval(removal: QuestionUndo | null) {
+    storeUndo(removal);
+    setUndo(removal);
+  }
+
+  async function act(operation: () => Promise<unknown>) {
     if (locked.current) return;
     locked.current = true;
     setBusy(true);
     setError('');
     try {
-      const next = await operation();
-      storeUndo(next);
-      setUndo(next);
+      await operation();
       await reload();
-    } catch { setError('Could not update the question. Please try again.'); }
+    } catch {
+      keyboardSwitch.current = null;
+      setError('Could not update the question. Please try again.');
+    }
     finally { setBusy(false); locked.current = false; }
   }
 
@@ -101,16 +110,21 @@ function QuestionsContent() {
             <h3 id={'question-' + q.id}>{q.wording}</h3>
             {q.sourceLesson && <p className={styles.source}>{formatDisplayDate(q.sourceLesson.date)} · {formatDisplayTime(q.sourceLesson.time)}</p>}
             <button type="button" role="switch" id={'question-status-' + q.id} className={styles.statusSwitch}
-              aria-checked={status === 'resolved'} aria-describedby={'question-' + q.id} disabled={busy}
+              aria-label="Open or Resolved" aria-checked={status === 'resolved'}
+              aria-describedby={'question-' + q.id + ' status-label-' + q.id} aria-disabled={busy}
               onClick={event => {
-                if (event.detail === 0) keyboardSwitch.current = event.currentTarget.id;
+                if (locked.current) return;
+                if (event.detail === 0) keyboardSwitch.current = { id: event.currentTarget.id, checked: status === 'open' };
                 void act(() => changeQuestion(q.id, status === 'open' ? 'resolved' : 'open'));
               }}>
               <span className={styles.switchTrack} aria-hidden="true" />
-              Resolved
+              <span id={'status-label-' + q.id}>{status === 'open' ? 'Open' : 'Resolved'}</span>
             </button>
             <button type="button" className="btn-link" disabled={busy}
-              onClick={() => void act(() => changeQuestion(q.id, 'remove'))}>Remove from list</button>
+              onClick={() => void act(async () => {
+                const removal = await changeQuestion(q.id, 'remove');
+                if (removal) rememberRemoval(removal);
+              })}>Remove from list</button>
           </article>)}
         </section>;
       })}
@@ -118,7 +132,7 @@ function QuestionsContent() {
         <span>{undo.message}</span>
         <button type="button" disabled={busy} onClick={() => void act(async () => {
           if (!await undoQuestionChange(undo)) setError('This change was already updated. Your latest question was kept.');
-          return null;
+          rememberRemoval(null);
         })}>Undo</button>
       </div>}
     </main>
