@@ -5,6 +5,7 @@
 :root {
   --court: #145A3A;
   --paper: #FFFFFF;
+  --tab-bar-background: #0D1B2A;
   --page-width: 480px;
   --gutter: clamp(1rem, 5.6vw, 1.75rem);
   --tab-height: 4.1rem;
@@ -137,7 +138,7 @@ button:disabled { cursor: not-allowed; text-decoration: line-through; }
   max-width: var(--page-width);
   margin-inline: auto;
   padding: .25rem 0 calc(.25rem + env(safe-area-inset-bottom));
-  background: var(--court);
+  background: var(--tab-bar-background);
 }
 .tab-item {
   display: flex;
