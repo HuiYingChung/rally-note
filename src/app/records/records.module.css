@@ -1,7 +1,2 @@
 .filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr)); column-gap: .75rem; }
 .historyLinks { display: grid; justify-items: start; gap: .4rem; margin-bottom: 1.25rem; }
-.record { display: block; padding-block: .85rem; color: inherit; }
-.record h2 { text-decoration: underline; text-underline-offset: .16em; }
-@media (hover: hover) {
-  .record:hover { background: color-mix(in srgb, var(--court) 6%, var(--paper)); }
-}
