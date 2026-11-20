@@ -9,28 +9,49 @@
 .source, .scope { font-size: .9375rem; }
 .scope { margin-bottom: .75rem; }
 
-.selector {
-  display: flex;
-  flex-wrap: wrap;
-  gap: .5rem;
-}
-
-.selector button {
+.statusSwitch {
+  display: inline-flex;
+  align-items: center;
+  gap: .6rem;
   min-height: 2.75rem;
-  padding: .45rem 1rem;
-  border: 1px solid var(--court);
-  border-radius: 50px;
-  background: var(--paper);
+  max-width: 100%;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
   color: var(--court);
   font-size: 1rem;
+  cursor: pointer;
 }
 
-.selector button[aria-pressed="true"] {
+.switchTrack {
+  display: flex;
+  flex: none;
+  align-items: center;
+  width: 2.75rem;
+  height: 1.5rem;
+  padding-inline: .1875rem;
+  border: 1px solid var(--court);
+  border-radius: 1rem;
+  background: var(--paper);
+}
+
+.switchTrack::before {
+  content: '';
+  width: 1rem;
+  height: 1rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.statusSwitch[aria-checked="true"] .switchTrack {
+  justify-content: flex-end;
   background: var(--court);
   color: var(--paper);
-  font-weight: 700;
-  text-decoration: underline;
-  text-underline-offset: .16em;
+}
+
+@media (forced-colors: active) {
+  .switchTrack { forced-color-adjust: none; border-color: ButtonText; background: ButtonFace; color: ButtonText; }
+  .statusSwitch[aria-checked="true"] .switchTrack { border-color: Highlight; background: Highlight; color: HighlightText; }
 }
 
 .withFeedback { padding-bottom: calc(var(--tab-height) + env(safe-area-inset-bottom) + 7rem); }
