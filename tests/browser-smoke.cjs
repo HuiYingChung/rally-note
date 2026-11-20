@@ -241,6 +241,46 @@ async function scenarios(p) {
   console.log('PASS cancellation archives resolved wording; deleting the archive preserves the event and original note');
 }
 
+async function voiceActivation(p) {
+  await p.go('/lessons/lesson-nov17a-2026');
+  await p.click('Add lesson note');
+  await p.shows('Voice recordings are limited to 60 seconds');
+  const requestStart = p.apiRequests.length;
+  await p.evaluate(() => {
+    const NativeAudioContext = window.AudioContext;
+    window.restoreTestAudioContext = () => { window.AudioContext = NativeAudioContext; delete window.restoreTestAudioContext; };
+    let attempts = 0;
+    window.AudioContext = class extends NativeAudioContext {
+      attempt = ++attempts;
+      resumeCalls = 0;
+      activated = false;
+      get state() { return !this.activated && super.state === 'running' ? 'suspended' : super.state; }
+      resume() {
+        this.resumeCalls++;
+        if (this.attempt === 1) return Promise.reject(new DOMException('Audio activation denied', 'NotAllowedError'));
+        // On retry the automatic resume never settles, even after the manual resume succeeds.
+        if (this.resumeCalls === 1) return new Promise(() => {});
+        return super.resume().then(() => { this.activated = true; });
+      }
+    };
+  });
+  try {
+    await p.click('Record voice');
+    await p.click('Start recording');
+    await p.wait(() => document.querySelector('[role="alert"]')?.textContent.includes('could not start audio'));
+    await p.click('Record again');
+    await p.click('Start recording');
+    await p.wait(() => /^Recording duration: [1-9]\d* seconds$/.test(document.querySelector('[role="timer"]')?.ariaLabel));
+    assert.deepEqual(p.apiRequests.slice(requestStart), []);
+    await p.click('Cancel');
+    await p.shows('Create Lesson Note');
+    assert.deepEqual(p.apiRequests.slice(requestStart), []);
+    console.log('PASS blocked audio activation reports an error; manual retry records with no API request before Stop');
+  } finally {
+    await p.evaluate(() => window.restoreTestAudioContext());
+  }
+}
+
 async function voiceRecording(p, autoCutoff = false) {
   const route = '/api/voice/transcribe';
   const requestStart = p.apiRequests.length;
@@ -330,6 +370,7 @@ async function main() {
       if (process.argv.includes('--quota')) await manualSaveAtLimit(page);
       else {
         await scenarios(page);
+        await voiceActivation(page);
         await voiceRecording(page, process.argv.includes('--voice-cutoff'));
       }
     }
