@@ -1,5 +1,7 @@
 # RallyNote
 
+The `demo-school-project` branch is reserved for the classroom screen recording. IBM competition development continues on `main`. [School recording setup and branch instructions](SCHOOL-DEMO-ONLY--DO-NOT-MERGE.md)
+
 Run these commands from the directory containing `package.json`, using Node.js 22.13 or later and npm.
 
 ```powershell
@@ -21,9 +23,9 @@ Public live mode shares five attempts per rolling minute and 30 per rolling 24 h
 
 Recording a voice note (up to one minute) uses one transcription. Requesting its summary uses a second call. Typing, editing the transcript and saving the note are local. Opening a related concept, preparing a question suggestion, checking a source or viewing a lesson brief may each use one additional call when the input has no reusable result. An unchanged successful result can be reused for the same learner. The journal keeps manual saving available when a provider is unavailable or the trial budget has run out.
 
-## Reproduce the wireframes
+## Recording clock
 
-Copy `.env.example` to `.env.local` on a fresh checkout. Set `NEXT_PUBLIC_REFERENCE_CLOCK=true` and restart the development server to reproduce Nov 18, 2026 at noon in Chicago. Leave it blank for everyday use. For a production build the clock is set at build time.
+This branch uses the current time for the phone status bar and lesson calendar. The phone displays browser-local time and lessons use the project's Chicago time zone. The competition branch retains the optional reference clock for reproducing the original wireframes.
 
 ## Checks
 
@@ -33,9 +35,9 @@ npm run typecheck
 npm run build
 ```
 
-For the optional browser check, run a local server with the reference clock and fixture mode. In a second terminal run `node tests/browser-smoke.cjs http://127.0.0.1:3000`. The script opens an isolated Chromium profile. Set `CHROME_PATH` to a local Chrome executable if automatic discovery needs help.
+For the optional browser check, run a local server in fixture mode. In a second terminal run `node tests/browser-smoke.cjs http://127.0.0.1:3490` for the recording preview. The script opens an isolated Chromium profile. Set `CHROME_PATH` to a local Chrome executable if automatic discovery needs help.
 
-To check the one-minute cutoff with a browser-generated tone and a mock transcription, run `node tests/browser-recording.cjs`. It starts its own loopback test server and isolated Chromium profile. To check manual saving at the limit, start a local live server with the reference clock and `RATE_LOCAL_PER_MINUTE=0`, then run `node tests/browser-smoke.cjs http://127.0.0.1:3000 --quota`.
+To check the one-minute cutoff with a browser-generated tone and a mock transcription, run `node tests/browser-recording.cjs`. It starts its own loopback test server and isolated Chromium profile. To check manual saving at the limit, start a local live server with `RATE_LOCAL_PER_MINUTE=0`, then run `node tests/browser-smoke.cjs http://127.0.0.1:3000 --quota`.
 
 ## Bob execution records
 

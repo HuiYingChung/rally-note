@@ -1,0 +1,124 @@
+/* Narrow windows use RallyNote's normal document scroll and mobile navigation. */
+.stage, .phone, .screen, .content { display: contents; }
+.statusBar, .chin { display: none; }
+.content:has(:global(.pilot-masthead)) > :global(.app-masthead) { display: none; }
+
+@media screen and (min-width: 520px) and (min-height: 480px) {
+  .stage {
+    display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    place-items: center;
+    height: 100vh;
+    height: 100dvh;
+    background: #e8ede9;
+  }
+
+  .phone {
+    position: relative;
+    display: block;
+    height: min(866px, calc(100% - 36px));
+    aspect-ratio: 410 / 866;
+    min-width: 310px;
+    padding: 9px;
+    border: 2px solid #757d79;
+    border-radius: 49px;
+    background: #171b19;
+    box-shadow: inset 0 0 0 2px #353c38, 0 2px 3px #27372d33, 0 20px 40px -18px #2c43365c;
+  }
+
+  .phone::before, .phone::after {
+    content: '';
+    position: absolute;
+    width: 3px;
+    border-radius: 2px;
+    background: #626b65;
+  }
+  .phone::before { left: -4px; top: 22%; height: 35px; box-shadow: 0 45px #626b65; }
+  .phone::after { right: -4px; top: 29%; height: 57px; }
+
+  .screen {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    overflow: hidden;
+    isolation: isolate;
+    border-radius: 38px;
+    background: var(--paper);
+  }
+
+  .statusBar {
+    flex: none;
+    display: grid;
+    grid-template-columns: minmax(max-content, 1fr) minmax(0, 64px) minmax(max-content, 1fr);
+    align-items: center;
+    column-gap: 6px;
+    min-height: 46px;
+    padding: 7px 23px 3px;
+    color: #171b19;
+    background: var(--paper);
+    user-select: none;
+  }
+  .statusTime {
+    font-size: max(15px, .9375rem);
+    line-height: 1.25;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .cameraIsland {
+    position: relative;
+    width: 100%;
+    height: 18px;
+    border-radius: 50px;
+    background: #171b19;
+  }
+  .cameraIsland::after {
+    content: '';
+    position: absolute;
+    top: 6px;
+    right: 8px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #374441;
+  }
+  .statusIcons { display: flex; align-items: center; justify-self: end; gap: 4px; }
+
+  .content {
+    display: block;
+    flex: 1 1 0;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    container-type: inline-size;
+    /* The tab bar occupies its own row below this scrollport. */
+    --tab-height: 0px;
+  }
+  .content :global(.page-content), .content :global(.app-masthead) {
+    --gutter: clamp(1rem, 5.6cqw, 1.75rem);
+  }
+  .content :global(.pilot-screen) { min-height: 100%; }
+  .screen > :global(.page-content) { flex: 1; min-height: 0; overflow: auto; }
+
+  .screen > :global(.tab-bar) {
+    position: static;
+    flex: none;
+    width: 100%;
+    min-height: var(--tab-height);
+    padding-bottom: .25rem;
+  }
+  .chin {
+    flex: none;
+    display: grid;
+    place-items: center;
+    height: 20px;
+    background: var(--paper);
+    color: #171b19;
+  }
+  .chin::after { content: ''; width: 91px; height: 4px; border-radius: 50px; background: currentColor; }
+  .screen:has(> :global(.tab-bar)):not(:has([data-note-confirmation])) > .chin {
+    background: var(--court);
+    color: var(--paper);
+  }
+}

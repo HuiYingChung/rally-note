@@ -2,10 +2,8 @@ import type { Lesson, LessonStatus } from './types';
 
 export const TIMEZONE = 'America/Chicago';
 const reference = '2026-11-18T18:00:00.000Z';
-const configured = process.env.NEXT_PUBLIC_REFERENCE_CLOCK;
-const configuredInstant = configured === 'true' ? Date.parse(reference) :
-  configured && /(?:Z|[+-]\d\d:\d\d)$/i.test(configured) ? Date.parse(configured) : NaN;
-let referenceMs = configuredInstant;
+// The school recording follows the real clock. Tests can still request a fixed instant.
+let referenceMs = NaN;
 
 export function enableReferenceClock(instant = new Date(reference)): void {
   referenceMs = instant.getTime();
