@@ -1,7 +1,7 @@
 .picker { margin-bottom: 1rem; min-width: 0; }
-.trigger, .panel { width: 100%; border: 1px solid var(--court); color: var(--court); background: var(--paper); }
-.trigger { display: flex; justify-content: space-between; align-items: center; gap: .5rem; min-height: 2.75rem; padding: .5rem 1rem; text-align: left; border-radius: 50px; }
-.panel { margin-top: .25rem; padding: .5rem; border-radius: 0; }
+.trigger { display: block; width: 100%; padding: 0; border: 0; border-radius: 0; text-align: left; cursor: pointer; }
+.trigger:disabled { text-decoration: none; }
+.panel { width: 100%; margin-top: .25rem; padding: .5rem; border: 1px solid var(--court); color: var(--court); background: var(--paper); }
 .heading { display: flex; align-items: center; justify-content: space-between; gap: .25rem; margin-bottom: .25rem; text-align: center; }
 .heading button { flex: none; min-width: 2rem; min-height: 2.75rem; }
 .grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); text-align: center; }

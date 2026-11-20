@@ -2,6 +2,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { formatDisplayDate, todayLocal } from '@/lib/clock';
 import { isCalendarDate, monthDays, shiftMonth } from '@/lib/noteViews';
+import { DropdownDisplay } from './WrappingSelect';
 import styles from './DatePicker.module.css';
 
 interface DatePickerProps {
@@ -55,7 +56,7 @@ export default function DatePicker({ label, value, onChange, placeholder = 'Choo
     <label htmlFor={triggerId}>{label}</label>
     <button type="button" ref={trigger} className={styles.trigger} id={triggerId} disabled={disabled}
       aria-label={label + ', ' + chosen} aria-expanded={open} aria-controls={uid + '-calendar'} onClick={() => { setMonth(openMonth); setOpen(!open); }}>
-      {chosen}<span aria-hidden="true">▾</span>
+      <DropdownDisplay label={chosen} />
     </button>
     {open && <div id={uid + '-calendar'} role="group" aria-label={label + ' calendar'} className={styles.panel}>
       <div className={styles.heading}>
