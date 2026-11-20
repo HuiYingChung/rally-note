@@ -118,7 +118,7 @@
   }
   .chin::after { content: ''; width: 91px; height: 4px; border-radius: 50px; background: currentColor; }
   .screen:has(> :global(.tab-bar)):not(:has([data-note-confirmation])) > .chin {
-    background: var(--court);
+    background: var(--tab-bar-background);
     color: var(--paper);
   }
 }
