@@ -6,7 +6,7 @@
 
 | Stage | Work observed |
 | --- | --- |
-| IBM Bob handoff | The working tree contained a Phase 4A draft in `src/app/globals.css` with court green, white, heading sizes, pill buttons and square cards. Its selectors applied across the app. The two requested screenshot files were still outstanding when Codex took over. [Phase 4A brief](../../RallyNote-Phase4A-Mobile-Visual-Design-Pilot-Bob-Prompt.md) |
+| IBM Bob handoff | The working tree contained a Phase 4A draft in `src/app/globals.css` with court green, white, heading sizes, pill buttons and square cards. Its selectors applied across the app. The two requested screenshot files were still outstanding when Codex took over. [Phase 4A brief](../../prompts/RallyNote-Phase4A-Mobile-Visual-Design-Pilot-Bob-Prompt.md) |
 | Codex completion | Codex scoped the draft to the capture and detail screens, added the shared italic wordmark and SVG icons, grouped the recording limit with its control, and made manual save and related concepts the primary actions. The November 6 seed has an empty reminder field, displayed as “No reminders saved.” |
 | Owner review | At the owner's request, Codex removed the decorative arrows next to “Find related concepts” and “Back to Lesson Notes,” centered the primary action label, and refreshed the detail screenshot. |
 
