@@ -1,13 +1,35 @@
-.month, .monthControls, .legend, .legend > span {
+.month {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  margin-block: 1rem .6rem;
+}
+
+.month h2 { margin: 0; text-align: center; }
+.monthButton {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: var(--court);
+  background: transparent;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .monthButton:hover { background: var(--court); color: var(--paper); }
+}
+.monthButton:active { background: var(--court); color: var(--paper); }
+
+.legend, .legend > span {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
 }
 
-.month { justify-content: space-between; gap: .5rem; margin-block: 1rem .6rem; }
-.month h2 { margin: 0; }
-.monthControls { gap: .35rem; }
-.monthControls button { width: auto; margin: 0; padding-inline: .8rem; }
 .grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .125rem; }
 .weekday { padding-block: .3rem; text-align: center; font-size: .9375rem; font-weight: 600; }
 
