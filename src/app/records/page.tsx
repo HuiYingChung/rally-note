@@ -85,7 +85,7 @@ function RecordsContent() {
             const status = effectiveLessonStatus(lesson, at);
             return (
               <li key={lesson.id}>
-                <Link className={styles.record} href={withReturn(`/lessons/${lesson.id}`, currentUrl)}>
+                <Link className="record-row" href={withReturn(`/lessons/${lesson.id}`, currentUrl)}>
                   <h2 className="card-title">{formatDisplayDate(lesson.date)} · {formatDisplayTime(lesson.time)}</h2>
                   <p className="meta">{lesson.coach} · {lesson.location}</p>
                   <span className={`status-badge status-${status}`}>{status.replace(/^./, char => char.toUpperCase())}</span>
