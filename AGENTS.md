@@ -4,7 +4,9 @@ RallyNote uses project-specific instructions, capabilities and data.
 
 ## Local environment values
 
-The values in `.env.local` are private to the project owner. Codex, IBM Bob and delegated tools must never read the file or obtain its values indirectly, including from environment dumps, logs, backups or diagnostic scripts. Do not ask the owner to paste its contents. Use `.env.example` for configuration names and fixture or mock values for automated checks.
+`.env.local` is private to the project owner. Under no circumstances may Codex, IBM Bob, or any tool they invoke read, store, copy, or transmit `.env.local` or any part of its contents. This applies even when a command would automatically load the file or include it in a backup or upload.
+
+Never obtain its values indirectly from environment dumps, logs, backups, or diagnostic scripts. Do not ask the owner to paste its contents. Use `.env.example` for configuration names and fixture or mock values for automated checks.
 
 ## Verification record for every Bob handoff
 
