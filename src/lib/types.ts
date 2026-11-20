@@ -80,9 +80,20 @@ export interface TeachingCard extends Partial<CardGuidance> {
   reviewDate: string;
 }
 
-export interface WorkingState {
+export interface ChatMessage {
+  role: 'tutor' | 'learner';
+  content: string;
+}
+
+export interface TutorConversation {
+  chatHistory?: ChatMessage[];
+  chatRoundCount?: number;
+  chatComposer?: string;
+}
+
+export interface WorkingState extends TutorConversation {
   id: string; // draft ID
-  step: 'pick-lesson' | 'capture' | 'transcript' | 'summary';
+  step: 'pick-lesson' | 'capture' | 'transcript' | 'summary' | 'chat';
   chosenLessonId?: string;
   originalText: string;
   acceptedTranscript?: string;
@@ -93,4 +104,6 @@ export interface WorkingState {
   undoQuestionId?: string;
   undoQuestionPrevStatus?: QuestionStatus;
   undoQuestionPrevVisible?: boolean;
+  /** Conversations parked while another lesson is selected for the same working note. */
+  chatsByLesson?: Record<string, TutorConversation>;
 }

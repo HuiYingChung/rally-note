@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [demo-school-project]
+    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      APP_AI_MODE: fixture
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Select full verification for code changes ready for review
+        if: ${{ !github.event.pull_request.draft }}
+        id: scope
+        run: |
+          # The first parent of the PR merge commit is the target branch.
+          git diff --name-only HEAD^1 HEAD > "$RUNNER_TEMP/pr-paths"
+          if grep -qvE '^(README\.md$|AGENTS\.md$|SCHOOL-DEMO-ONLY--DO-NOT-MERGE\.md$|docs/|prompts/)' "$RUNNER_TEMP/pr-paths"; then
+            echo 'full=true' >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          cache: npm
+
+      - run: npm ci --no-audit --no-fund
+      - name: Unit tests
+        run: npm test
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Production build
+        if: steps.scope.outputs.full == 'true'
+        run: npm run build
+
+      - name: Chromium smoke tests
+        if: steps.scope.outputs.full == 'true'
+        run: |
+          node node_modules/next/dist/bin/next start -H 127.0.0.1 -p 3210 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          curl --fail --silent --show-error --retry 20 --retry-delay 1 --retry-connrefused \
+            --output /dev/null http://127.0.0.1:3210/calendar
+          node tests/browser-smoke.cjs http://127.0.0.1:3210

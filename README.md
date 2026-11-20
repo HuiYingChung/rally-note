@@ -1,31 +1,31 @@
 # RallyNote
 
-The `demo-school-project` branch is reserved for the classroom screen recording. IBM competition development continues on `main`. [School recording setup and branch instructions](SCHOOL-DEMO-ONLY--DO-NOT-MERGE.md)
+The `demo-school-project` branch is reserved for classroom recordings. IBM competition development continues on `main`. [School recording setup and branch instructions](SCHOOL-DEMO-ONLY--DO-NOT-MERGE.md)
 
-Run these commands from the directory containing `package.json`, using Node.js 22.13 or later and npm.
+## Try the journal
+
+Use Node.js 22.13 or later and npm. From the directory containing `package.json`, run:
 
 ```powershell
 npm ci
 npm run dev
 ```
 
-Open [RallyNote locally](http://localhost:3000/calendar). The journal stores its data in IndexedDB in the current browser and origin. Keep using the same local address and browser to revisit your journal.
+Open [the local calendar](http://localhost:3000/calendar) and choose a completed lesson. The note field is ready for typing. **Chat with your AI tutor** opens an optional text conversation. The tutor greets the learner, asks up to three follow-up questions and turns the answers into a draft. The learner can edit the result before saving. Writing and saving directly make zero AI calls. Existing notes with voice transcripts remain readable.
 
-Phase 2 defaults to `APP_AI_MODE=fixture`. A real microphone recording exercises capture and review, and the fixture returns a fixed transcript. Fixture actions make zero IBM requests.
+The phone frame displays browser-local time. The calendar uses the current date and the Chicago time zone for lessons. Journal data stays in IndexedDB for the current browser and origin. Reopen the same hostname and port to revisit a recording.
 
-## Local live checks
+## School recording preview
 
-Fill in the server-only `WATSONX_*` settings and the Speech to Text API key and full instance URL from your IBM project. Choose a chat model enabled for the same region and project. `IBM_STT_MODEL` is optional. Set `APP_AI_MODE=live` and `APP_RATE_PROFILE=local` in `.env.local`, then run `npm run dev:local` and open `http://127.0.0.1:3000/calendar`. This loopback launcher enables the local allowance of 20 attempts per rolling minute and 120 per rolling 24 hours. Local quota survives restarts in `.data/ibm-quota.sqlite`. Browser storage belongs to the origin, so use the same hostname each time.
+The recording preview normally runs at [127.0.0.1:3490](http://127.0.0.1:3490/calendar). Its default fixture mode works offline and returns input-sensitive tutor replies. For a live demonstration, build the school app with `APP_AI_MODE=fixture` and `SCHOOL_LIVE_AI=1`. It forwards all supported AI routes to a separately running loopback service. Set `SCHOOL_LIVE_PORT` to the numeric upstream port, for example `3211`. The default is `3000`.
 
-## Public trial budget
+For a notes-only demonstration, use `SCHOOL_LIVE_NOTES=1` with `SCHOOL_LIVE_AI=0`. Only transcription, note summaries, tutor follow-ups and chat drafts are forwarded. The other features use fixtures. See the [PowerShell recording instructions](SCHOOL-DEMO-ONLY--DO-NOT-MERGE.md).
 
-Public live mode shares five attempts per rolling minute and 30 per rolling 24 hours across all learners, routes and instances. Production and shared previews using the same IBM budget must use the same durable, non-evicting Redis primary. Configure its HTTPS REST endpoint and read/write token in `RATE_REDIS_REST_URL` and `RATE_REDIS_REST_TOKEN`. An admitted provider request uses one slot even if IBM returns an error. When the shared store cannot confirm a reservation, the service returns HTTP 503. An exhausted window returns HTTP 429 with the wait time. Setting either limit to zero disables live operations.
+## Live service budgets
 
-Recording a voice note (up to one minute) uses one transcription. Requesting its summary uses a second call. Typing, editing the transcript and saving the note are local. Opening a related concept, preparing a question suggestion, checking a source or viewing a lesson brief may each use one additional call when the input has no reusable result. An unchanged successful result can be reused for the same learner. The journal keeps manual saving available when a provider is unavailable or the trial budget has run out.
+The local live launcher uses 20 attempts per rolling minute and 120 per rolling 24 hours. Its counter survives restarts in `.data/ibm-quota.sqlite`. Public live mode shares five attempts per rolling minute and 30 per rolling 24 hours across learners, routes and instances. Shared deployments use the same durable Redis primary through `RATE_REDIS_REST_URL` and `RATE_REDIS_REST_TOKEN`.
 
-## Recording clock
-
-This branch uses the current time for the phone status bar and lesson calendar. The phone displays browser-local time and lessons use the project's Chicago time zone. The competition branch retains the optional reference clock for reproducing the original wireframes.
+Each uncached tutor follow-up uses one model request. Finishing the conversation uses one more to draft the note. An admitted provider request uses one slot even if IBM returns an error. Exhausted budgets return HTTP 429 and a wait time. If the quota store cannot confirm a reservation, the service returns HTTP 503. Setting either limit to zero turns live operations off. Learners can still save a manual note.
 
 ## Checks
 
@@ -35,16 +35,14 @@ npm run typecheck
 npm run build
 ```
 
-For the optional browser check, run a local server in fixture mode. In a second terminal run `node tests/browser-smoke.cjs http://127.0.0.1:3490` for the recording preview. The script opens an isolated Chromium profile. Set `CHROME_PATH` to a local Chrome executable if automatic discovery needs help.
+To check the browser flow, start the school preview in offline fixture mode, then run the following in a second terminal. Change the port to match the preview. The script opens an isolated Chromium profile and exercises the tutor greeting, three follow-ups, the final answer, draft recovery and saving. Set `CHROME_PATH` if Chromium is installed at a custom location.
 
-To check the one-minute cutoff with a browser-generated tone and a mock transcription, run `node tests/browser-recording.cjs`. It starts its own loopback test server and isolated Chromium profile. To check manual saving at the limit, start a local live server with `RATE_LOCAL_PER_MINUTE=0`, then run `node tests/browser-smoke.cjs http://127.0.0.1:3000 --quota`.
+```powershell
+node tests/browser-smoke.cjs http://127.0.0.1:3490
+```
+
+The separate `node tests/browser-recording.cjs` check exercises the legacy PCM capture library with a generated tone and mock transcription.
 
 ## Bob execution records
 
-The tag `bob-phase1` identifies Bob’s original delivery. The tag `phase1-repaired` identifies the repaired handoff. Run `git log --oneline --decorate` to see both, or `git diff --stat bob-phase1 phase1-repaired` to compare them.
-
-After a Bob session, run the command below locally. It records the Git revision, changed paths, and the exit results of tests, typecheck and build in `docs/bob-runs/`. It works with the Bob editor closed. Use one verification run per handoff. Export any private conversation separately to the ignored `bob-raw/` directory if you want a verbatim copy.
-
-```powershell
-npm run --silent bob:record -- "Phase 2 IBM integration" --since phase1-repaired --quiet
-```
+The tags `bob-phase1` and `phase1-repaired` identify the original delivery and repaired handoff. Follow the verification-copy instructions in [AGENTS.md](AGENTS.md) after every Bob round. The recorder writes the test, typecheck and build results to `docs/bob-runs/`. Append the browser results to the same record before handing off.

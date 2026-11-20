@@ -1,6 +1,9 @@
 // Run with Node 22+ and Chromium: node tests/browser-recording.cjs
-// An isolated browser captures a generated tone for one real minute. Its upload
-// goes through the actual voice route with a mocked STT adapter; no mic or IBM.
+// An isolated browser captures a generated tone for one real minute using the
+// shared PCM recorder library (src/lib/browserRecording.ts). This verifies the
+// underlying audio capture and upload pipeline independently of the note-taking UI.
+// The voice UI controls have been removed from the competition branch; this test
+// covers the audio library that could be reused by other features. No mic or IBM.
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const http = require('node:http');
