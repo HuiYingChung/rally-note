@@ -99,13 +99,20 @@ function Brief() {
       <p className="meta">{formatDisplayDate(target.date)} · {formatDisplayTime(target.time)}</p>
       <p className="meta">{target.coach} · {target.location}</p>
       {target.planNotes?.trim() && <section className="card">
-        <h2 className="section-title">Plan notes</h2>
+        <h2 className="section-title">Your plan for this lesson</h2>
         <p className="whitespace-pre-wrap">{target.planNotes}</p>
       </section>}
-      <section className="card feature-card">
-        <h2 className="section-title">Practice focus</h2>
-        {!focus && !error && <p role="status">Preparing your practice focus…</p>}
+      <section className="card feature-card" aria-labelledby="past-lesson-notes">
+        <h2 className="section-title" id="past-lesson-notes">From past lesson notes</h2>
+        {!focus && !error && <p role="status">Reviewing past lesson notes…</p>}
         {focus && <p>{focus.focus}</p>}
+        {supporting.length > 0 && <ul className="mt-3" aria-label="Source notes">
+          {supporting.map(({ note, lesson }) => <li key={note.id}>
+            <Link className="btn-link" href={withReturn('/notes/' + encodeURIComponent(note.id), current)}>
+              {formatDisplayDate(lesson.date)} · {formatDisplayTime(lesson.time)}
+            </Link>
+          </li>)}
+        </ul>}
       </section>
       <section className="card">
         <h2 className="section-title">Open coach questions</h2>
@@ -116,16 +123,10 @@ function Brief() {
           {assigning === q.id ? 'Assigning…' : 'Assign to this lesson'}</button></div>)}
         {assignError && <p className="field-error" role="alert">{assignError}</p>}
       </section>}
-      {first && <section className="card">
-        <h2 className="section-title">Focus drawn from these notes</h2>
-        <ul>{supporting.map(({ note, lesson }) => <li key={note.id}><Link className="btn-link" href={withReturn('/notes/' + encodeURIComponent(note.id), current)}>
-          {formatDisplayDate(lesson.date)} · {formatDisplayTime(lesson.time)}
-        </Link></li>)}</ul>
-        <div className="action-stack">
-          {!fromTopic && topic && <Link className="btn-secondary" href={withReturn('/topics/' + encodeURIComponent(topic.id), current)}>View related lessons</Link>}
-          <Link className="btn-secondary" href={withReturn('/notes/' + encodeURIComponent(first.id) + '/concept', current)}>View related concept</Link>
-        </div>
-      </section>}
+      {first && <nav className="action-stack" aria-label="Related to past lesson notes">
+        {!fromTopic && topic && <Link className="btn-secondary" href={withReturn('/topics/' + encodeURIComponent(topic.id), current)}>View related lessons</Link>}
+        <Link className="btn-secondary" href={withReturn('/notes/' + encodeURIComponent(first.id) + '/concept', current)}>View related concept</Link>
+      </nav>}
     </>}
   </main>;
 }
