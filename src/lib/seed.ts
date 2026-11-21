@@ -157,7 +157,7 @@ function referenceData(now: number) {
 
 const marker = 'phase1-seed-v2';
 const cancellationMarker = 'legacy-cancellation-assignments-v1';
-const libraryMarker = 'phase3-reviewed-teaching-cards-v1';
+const libraryMarker = 'phase3-reviewed-teaching-cards-v2';
 
 function startSeedTransaction(db: Awaited<ReturnType<typeof getDB>>) {
   return db.transaction(['appMeta', 'lessons', 'lessonNotes', 'coachQuestions', 'noteQuestionLinks', 'cancellations', 'teachingCards'], 'readwrite');

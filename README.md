@@ -23,6 +23,10 @@ Public live mode shares five attempts per rolling minute and 30 per rolling 24 h
 
 Opening the tutor, typing, editing and saving are local. Each uncached follow-up uses one model request, up to three per conversation. **Finish & create note** uses one more request to draft the note. After a failed request, **Use this chat as a note** copies the learner’s messages and any tutor replies into the editor locally. On the direct writing path, generating a summary is optional. Opening a related concept, preparing a question suggestion, checking a source or viewing a lesson brief may each use one additional call when the input has no reusable result. An unchanged successful result can be reused for the same learner. The journal keeps manual saving available when a provider is unavailable or the trial budget has run out.
 
+## Teaching cards
+
+The teaching library contains 100 English badminton cards. **Find related concepts** matches English, Traditional Chinese and mixed-language lesson notes locally. Each card links to its source. **Prepare a coach question** starts with an editable English question about the selected card.
+
 ## Calendar and sample lessons
 
 RallyNote uses the current time and shows lesson dates in the America/Chicago time zone. When you first open a new journal, it adds past lessons with practice notes and schedules a sample lesson two calendar days ahead. You can open its Next Lesson Brief from the calendar. The journal keeps the saved dates on later visits.

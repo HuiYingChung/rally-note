@@ -160,7 +160,11 @@ test('reviewed candidates constrain concept matching and an empty brief needs no
   assert.equal(await wx.suggestQuestionWithWatsonx('Practice: short serve.'), 'How should I adjust my short serve?');
   reply('Multiple lines are junk.\nEven with a question mark?');
   await assert.rejects(() => wx.suggestQuestionWithWatsonx('Practice: short serve.'), /invalid question/);
-  assert.equal(calls.slots, 4);
+  reply('How should we rotate when our opponents lift?');
+  assert.equal(await wx.suggestQuestionWithWatsonx('今天練雙打輪轉。'), 'How should we rotate when our opponents lift?');
+  reply('今天練習什麼？');
+  await assert.rejects(() => wx.suggestQuestionWithWatsonx('今天練雙打輪轉。'), /invalid question/);
+  assert.equal(calls.slots, 6);
 });
 
 test('provider errors, invalid JSON and network errors are safe and never retried', async t => {

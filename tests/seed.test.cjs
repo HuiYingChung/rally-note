@@ -126,15 +126,15 @@ test('upgrading replaces the obsolete unsourced card with its reviewed, attribut
   assert.deepEqual(state.teachingCards.get(customCard.id), customCard);
 });
 
-test('Phase 2 journals receive all published cards while local notes and custom cards survive', async t => {
+test('existing journals receive all 100 cards while local notes and custom cards survive', async t => {
   const customCard = { id: 'my-club-card', sourceAuthor: 'Club coach' };
   const saved = note('my-note', 'My original text', { topicIds: [serve] });
   const { state } = setup(t, {
-    appMeta: [{ id: marker }, { id: 'legacy-cancellation-assignments-v1' }], lessonNotes: [saved],
+    appMeta: [{ id: marker }, { id: 'phase3-reviewed-teaching-cards-v1' }, { id: 'legacy-cancellation-assignments-v1' }], lessonNotes: [saved],
     teachingCards: [{ id: doubles, sourceAuthor: 'RallyNote knowledge base' }, customCard],
   });
   await Promise.all([seedIfNeeded(), seedIfNeeded()]);
-  assert.equal(reviewedTeachingCards.length, 62);
+  assert.equal(reviewedTeachingCards.length, 100);
   for (const card of reviewedTeachingCards) assert.deepEqual(state.teachingCards.get(card.id), card);
   assert.deepEqual(state.teachingCards.get(customCard.id), customCard);
   assert.deepEqual([...state.lessonNotes.values()], [saved]);

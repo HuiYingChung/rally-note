@@ -14,18 +14,17 @@ function Concept() {
   const { noteId } = useParams<{ noteId: string }>();
   const path = usePathname();
   const params = useSearchParams();
-  const current = path + (params.size ? '?' + params.toString() : '');
   const parent = safeReturn(params.get('from'), '/notes/' + encodeURIComponent(noteId));
   const fromBrief = /^\/lessons\/[^/]+\/brief(?:\?|$)/.test(parent);
   const [note, setNote] = useState<LessonNote | null>();
   const [lesson, setLesson] = useState<Lesson>();
   const [error, setError] = useState(false);
   const [revision, setRevision] = useState(0);
-  const [cardIndex, setCardIndex] = useState(0);
+  const [cardChoice, setCardChoice] = useState<string>();
 
   useEffect(() => {
     let active = true;
-    setNote(undefined); setLesson(undefined); setError(false); setCardIndex(0);
+    setNote(undefined); setLesson(undefined); setError(false); setCardChoice(undefined);
     async function load() {
       const source = await getNote(noteId);
       const booking = source ? await getLesson(source.lessonId) : undefined;
@@ -39,8 +38,17 @@ function Concept() {
   }, [noteId, revision]);
 
   const cards = useMemo(() => note ? relatedCards(note.originalText || note.acceptedTranscript || '', note.topicIds) : [], [note]);
-  const result = cards[cardIndex] && conceptFromCard(cards[cardIndex]);
+  const cardIndex = Math.max(0, cards.findIndex(card => card.id === (cardChoice ?? params.get('cardId'))));
+  const card = cards[cardIndex];
+  const result = card && conceptFromCard(card);
   const reference = result?.citations[0];
+  const questionParams = new URLSearchParams({ sourceNoteId: noteId, fromConcept: '1' });
+  const returnParams = new URLSearchParams(params.toString());
+  if (card) {
+    questionParams.set('cardId', card.id);
+    returnParams.set('cardId', card.id);
+  }
+  const current = path + (returnParams.size ? '?' + returnParams.toString() : '');
   return <main className="page-content">
     <Link href={parent} className="back-link">{fromBrief ? 'Back to Next Lesson Brief' : 'Back to Lesson Note'}</Link>
     <h1 className="page-title">Related Concept</h1>
@@ -55,9 +63,9 @@ function Concept() {
     {note && cards.length === 0 && <p className="empty-state">No matching concept in the teaching library.</p>}
     {result && reference && <section className="card">
       {cards.length > 1 && <nav className={styles.cardNav} aria-label="Related teaching cards">
-        <PagerButton direction="previous" label="Previous card" disabled={cardIndex === 0} onClick={() => setCardIndex(i => i - 1)} />
+        <PagerButton direction="previous" label="Previous card" disabled={cardIndex === 0} onClick={() => setCardChoice(cards[cardIndex - 1]?.id)} />
         <span aria-live="polite" aria-atomic="true">Card {cardIndex + 1} of {cards.length}</span>
-        <PagerButton direction="next" label="Next card" disabled={cardIndex + 1 >= cards.length} onClick={() => setCardIndex(i => i + 1)} />
+        <PagerButton direction="next" label="Next card" disabled={cardIndex + 1 >= cards.length} onClick={() => setCardChoice(cards[cardIndex + 1]?.id)} />
       </nav>}
       <h2 className="section-title">{result.title}</h2>
       <p>{result.explanation}</p>
@@ -69,7 +77,7 @@ function Concept() {
         {result.furtherReadingUrl && <a href={result.furtherReadingUrl} target="_blank" rel="noopener noreferrer">{result.furtherReadingTitle || 'Further reading'}</a>}
       </footer>
     </section>}
-    {note && <Link className="btn-primary" href={withReturn('/questions/new?sourceNoteId=' + encodeURIComponent(noteId) + '&fromConcept=1', current)}>Prepare a coach question</Link>}
+    {note && <Link className="btn-primary" href={withReturn('/questions/new?' + questionParams.toString(), current)}>Prepare a coach question</Link>}
   </main>;
 }
 

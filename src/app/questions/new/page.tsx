@@ -7,6 +7,7 @@ import { formatDisplayDate, formatDisplayTime, lessonStartMs, now } from '@/lib/
 import { safeReturn, withReturn } from '@/lib/navigation';
 import { requestPageAi } from '@/lib/page-ai-request';
 import { saveCoachQuestion } from '@/lib/question-store';
+import { reviewedTeachingCards } from '@/lib/knowledge';
 import WrappingSelect from '@/components/WrappingSelect';
 import type { Lesson, LessonNote } from '@/lib/types';
 import styles from '../questions.module.css';
@@ -27,7 +28,14 @@ function remember(key: string, draft?: Draft) {
   try {
     if (draft) sessionStorage.setItem(key, JSON.stringify(draft));
     else sessionStorage.removeItem(key);
-  } catch { /* The form remains editable in memory. */ }
+    return true;
+  } catch { return false; }
+}
+function draftOrigin(from: string, hasCard: boolean) {
+  if (!hasCard) return from;
+  const url = new URL(from, 'https://rallynote.invalid');
+  url.searchParams.delete('cardId');
+  return url.pathname + url.search + url.hash;
 }
 function lessonLabel(lesson: Lesson) {
   return formatDisplayDate(lesson.date) + ' · ' + formatDisplayTime(lesson.time) + ' · ' + lesson.coach + ' · ' + lesson.location;
@@ -56,8 +64,9 @@ async function requestJson(path: string, payload: object, signal?: AbortSignal) 
   return data;
 }
 
-function QuestionForm({ sourceId, from, fromConcept, checkingView, formUrl, sourceUrl }: {
+function QuestionForm({ sourceId, from, fromConcept, checkingView, formUrl, sourceUrl, cardId }: {
   sourceId: string; from: string; fromConcept: boolean; checkingView: boolean; formUrl: string; sourceUrl: string;
+  cardId?: string;
 }) {
   const router = useRouter();
   const field = useRef<HTMLTextAreaElement>(null);
@@ -75,7 +84,10 @@ function QuestionForm({ sourceId, from, fromConcept, checkingView, formUrl, sour
   const retryRequested = useRef(false);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
-  const key = 'rally-note:question-draft:' + JSON.stringify([sourceId, from]);
+  const card = reviewedTeachingCards.find(candidate => candidate.id === cardId);
+  const origin = draftOrigin(from, !!card);
+  const legacyKey = 'rally-note:question-draft:' + JSON.stringify([sourceId, origin]);
+  const key = card ? 'rally-note:question-draft:' + JSON.stringify([sourceId, origin, card.id]) : legacyKey;
   const contextual = !!sourceId;
 
   useEffect(() => {
@@ -85,16 +97,22 @@ function QuestionForm({ sourceId, from, fromConcept, checkingView, formUrl, sour
       try {
         const c = await getContext(sourceId);
         if (abort.signal.aborted) return;
-        const saved = loadDraft(key) || { id: crypto.randomUUID(), wording: '', targetLessonId: c.targets[0]?.id || '' };
-        setShowSuggestion(!saved.wording.trim());
-        setContext(c); setDraft(saved); remember(key, saved); setError('');
+        const previous = loadDraft(key);
+        const legacy = !previous && card ? loadDraft(legacyKey) : undefined;
+        const saved = previous ?? legacy ?? {
+          id: crypto.randomUUID(), wording: card?.learnerQuestion ?? '',
+          targetLessonId: c.targets[0]?.id || '',
+        };
+        setShowSuggestion(!card && !saved.wording.trim());
+        setContext(c); setDraft(saved); setError('');
+        if (remember(key, saved) && legacy) remember(legacyKey);
       } catch (e) {
         if (!abort.signal.aborted) setError(e instanceof Error ? e.message : 'Could not load this question form.');
       }
     }
     void load();
     return () => { active.current = false; abort.abort(); checkRequest.current?.abort(); };
-  }, [sourceId, key, attempt]);
+  }, [sourceId, key, legacyKey, card, attempt]);
 
   const source = context?.source;
   useEffect(() => {
@@ -203,7 +221,7 @@ function QuestionForm({ sourceId, from, fromConcept, checkingView, formUrl, sour
   }
   const unavailable = !!draft.targetLessonId && !context.targets.some(l => l.id === draft.targetLessonId);
   return <main className="page-content">
-    <button type="button" className="back-link" onClick={discard} disabled={!!pending}>Back to {contextual ? (fromConcept ? 'Related Concept' : 'Lesson Note') : 'Questions'}</button>
+    <button type="button" className="back-link" onClick={() => card ? router.replace(from) : discard()} disabled={!!pending}>Back to {contextual ? (fromConcept ? 'Related Concept' : 'Lesson Note') : 'Questions'}</button>
     <h1 className="page-title">{contextual ? 'Coach Question' : 'Add a question'}</h1>
     {context.lesson && <section><h2 className="section-title">From your lesson</h2><p className={styles.source}>{lessonLabel(context.lesson)}</p></section>}
     <form className={styles.questionForm} onSubmit={e => { e.preventDefault(); void submit('save'); }}>
@@ -247,11 +265,13 @@ function QuestionRoute() {
   const fromConcept = params.get('fromConcept') === '1' || params.get('from')?.split('?')[0].endsWith('/concept') === true;
   const fallback = sourceId ? '/notes/' + encodeURIComponent(sourceId) + (fromConcept ? '/concept' : '') : '/questions';
   const from = safeReturn(params.get('from') || params.get('returnTo'), fallback);
+  const cardId = sourceId && fromConcept ? params.get('cardId') || undefined : undefined;
   const query = new URLSearchParams(params.toString());
   query.delete('view');
   const formUrl = '/questions/new' + (query.size ? '?' + query.toString() : '');
   query.set('view', 'source');
-  return <QuestionForm key={JSON.stringify([sourceId, from])} sourceId={sourceId} from={from} fromConcept={fromConcept}
+  return <QuestionForm key={JSON.stringify([sourceId, from, cardId])} sourceId={sourceId} from={from} fromConcept={fromConcept}
+    cardId={cardId}
     checkingView={params.get('view') === 'source'} formUrl={formUrl} sourceUrl={'/questions/new?' + query.toString()} />;
 }
 

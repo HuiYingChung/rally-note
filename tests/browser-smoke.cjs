@@ -303,6 +303,79 @@ async function scenarios(p) {
   console.log('PASS Records rejects a future backfill and opens a completed lesson ready for notes');
 }
 
+async function teachingCardsFromMixedLanguageNotes(p) {
+  const hasLanguagePicker = () => p.evaluate(() => Boolean(document.querySelector('select:has(option[value="zh-Hant"])')));
+  const readCard = () => p.wait(() => {
+    const title = document.querySelector('section.card h2');
+    const passage = document.querySelector('section.card > p')?.innerText;
+    const reference = document.querySelector('section.card footer a')?.href;
+    return title && passage && reference && { title: title.innerText, passage, reference };
+  });
+  const pageCard = label => p.wait(name => {
+    const button = document.querySelector('button[aria-label="' + name + '"]');
+    if (!button || button.disabled) return false;
+    button.click();
+    return true;
+  }, label);
+
+  await p.go('/notes/note-nov06-doubles');
+  await p.click('Find related concepts');
+  const original = await readCard();
+  assert.match(original.title, /doubles/i);
+  assert.doesNotMatch(original.passage, /\p{Script=Han}/u);
+  assert.equal(await hasLanguagePicker(), false);
+  await p.click('Back to Lesson Note');
+  await p.shows('Doubles defence. I kept drifting behind my partner');
+
+  const note = '雙打 rotation。練習雙打輪轉，也練接殺練習。';
+  await p.go('/lessons/lesson-nov17a-2026');
+  await p.click('Add lesson note');
+  await p.field('#capture-text', note);
+  await p.click('Save note');
+  await p.click('Find related concepts');
+  const rotation = await readCard();
+  assert.match(rotation.title, /doubles rotation/i);
+  assert.doesNotMatch(rotation.passage, /\p{Script=Han}/u);
+  await p.shows(note);
+  assert.equal(await hasLanguagePicker(), false);
+  await pageCard('Next card');
+  await p.shows('Score the return of a smash');
+  const next = await readCard();
+  assert.notEqual(next.reference, rotation.reference);
+  await pageCard('Previous card');
+  await p.shows(rotation.title);
+  assert.deepEqual(await readCard(), rotation);
+  console.log('PASS English and mixed-language notes open English teaching cards, page through a new card and retain the cited source');
+
+  await p.click('Prepare a coach question');
+  const englishQuestion = 'How does our doubles formation change when the other pair lifts after our defensive clear?';
+  await p.wait(value => document.querySelector('#coach-wording')?.value === value, englishQuestion);
+  assert.equal(await hasLanguagePicker(), false);
+  const custom = '請問，雙打從並排防守轉成前後進攻的時機怎麼看？';
+  await p.field('#coach-wording', custom);
+  await p.click('Check for a source');
+  await p.shows('Source answer');
+  await p.shows(custom);
+  await p.shows(rotation.passage);
+  const answer = () => p.evaluate(() => Array.from(document.querySelectorAll('h2')).find(el => el.textContent === 'Source answer')?.nextElementSibling?.innerText);
+  assert.equal(await answer(), rotation.passage);
+  const citation = () => p.evaluate(() => document.querySelector('main a[target="_blank"]')?.href);
+  assert.equal(await citation(), rotation.reference);
+  assert.equal(await hasLanguagePicker(), false);
+  await p.click('Back to Coach Question');
+  await p.wait(value => document.querySelector('#coach-wording')?.value === value, custom);
+  await p.field('#coach-wording', englishQuestion);
+  await p.click('Check for a source');
+  await p.shows('Source answer');
+  await p.shows(englishQuestion);
+  await p.shows(rotation.passage);
+  assert.equal(await citation(), rotation.reference);
+  assert.equal(await hasLanguagePicker(), false);
+  await p.click('Back to Coach Question');
+  await p.wait(value => document.querySelector('#coach-wording')?.value === value, englishQuestion);
+  console.log('PASS edited Chinese and English questions retain their wording and receive the same cited English answer');
+}
+
 async function chatTutor(p) {
   const reflectRoute = '/api/notes/reflect';
   const draftRoute = '/api/notes/chat-draft';
@@ -585,6 +658,7 @@ async function main() {
       if (process.argv.includes('--quota')) await manualSaveAtLimit(page);
       else {
         await scenarios(page);
+        await teachingCardsFromMixedLanguageNotes(page);
         await chatTutor(page);
       }
     }

@@ -104,10 +104,10 @@ export async function checkQuestionWithWatsonx(question: string, passage: string
 
 export async function suggestQuestionWithWatsonx(text: string, topicTitle?: string, beforeDispatch?: BeforeDispatch) {
   const prompt = 'Return one short question the learner can ask their badminton coach about the supplied note. ' +
-    'Use only the supplied context. Return just the question, in the language of the note, without commentary.';
+    'Use only the supplied context. Return just the question in English, including when the note is in another language.';
   const result = await watsonxChat([{ role: 'user', content: JSON.stringify({ lessonNote: text, topicTitle }) }],
     prompt, beforeDispatch);
-  if (result.length > 500 || /[\r\n]/.test(result) || !/[?？]$/.test(result)) {
+  if (result.length > 500 || /[\r\n\p{Script=Han}]/u.test(result) || !result.endsWith('?')) {
     throw new IbmServiceError('IBM watsonx returned an invalid question.');
   }
   return result;
