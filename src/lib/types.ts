@@ -93,6 +93,8 @@ export interface TutorConversation {
 
 export interface WorkingState extends TutorConversation {
   id: string; // draft ID
+  /** The tutor has already turned a conversation into this working note. */
+  chatFinished?: boolean;
   step: 'pick-lesson' | 'capture' | 'transcript' | 'summary' | 'chat';
   chosenLessonId?: string;
   originalText: string;

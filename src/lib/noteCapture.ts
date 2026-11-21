@@ -3,6 +3,10 @@ import type { Lesson, WorkingState } from './types';
 
 export const LESSON_SELECTION_MESSAGE = 'Choose a lesson date and time.';
 
+export function captureNoteId(draftId: string): string {
+  return 'note-' + draftId.replace(/^capture-/, '');
+}
+
 export interface CaptureDraft extends WorkingState {
   dirty: boolean;
   selectedDay?: string;
