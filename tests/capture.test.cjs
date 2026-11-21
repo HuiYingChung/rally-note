@@ -145,7 +145,7 @@ test('unfinished tutor chats resume per lesson; finishing closes chat for the wh
   page.render(); await tick();
   // Chat button is visible on the capture step.
   const chatButtonLabel = 'Chat with your AI tutor (optional)';
-  const resumeButtonLabel = 'Resume chat (optional)';
+  const resumeButtonLabel = 'Resume chat';
   const chatButton = page.render().find(n => n.type === 'button' && page.string(n) === chatButtonLabel);
   assert.ok(chatButton, 'Chat with your AI tutor button present');
   // No TutorChat component rendered yet.

@@ -309,7 +309,7 @@ export default function NewNotePage() {
       {draft.chatFinished ? <p role="status">Chat complete. Review your note before saving.</p> : <>
         <button type="button" className="btn-secondary" aria-describedby="capture-chat-hint"
           onClick={openChat} disabled={saving || !lessonsReady}>
-          {hasUnfinishedChat ? 'Resume chat (optional)' : 'Chat with your AI tutor (optional)'}
+          {hasUnfinishedChat ? 'Resume chat' : 'Chat with your AI tutor (optional)'}
         </button>
         <p id="capture-chat-hint">Answer up to three follow-up questions, then turn your chat into a note you can edit.</p>
       </>}
