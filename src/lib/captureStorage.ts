@@ -1,5 +1,5 @@
 import { getDB } from './db';
-import { canCapture, captureOriginal, type CaptureDraft } from './noteCapture';
+import { canCapture, captureOriginal, LESSON_SELECTION_MESSAGE, type CaptureDraft } from './noteCapture';
 import { nowMs } from './clock';
 import { topicIdsForText } from './knowledge';
 import type { LessonNote } from './types';
@@ -14,7 +14,7 @@ export async function commitCapturedNote(draft: CaptureDraft, withSummary: boole
   const lesson = draft.chosenLessonId ? await tx.objectStore('lessons').get(draft.chosenLessonId) : undefined;
   if (!canCapture(lesson)) {
     await tx.done;
-    throw new CaptureLessonChanged('Choose a lesson date and time.');
+    throw new CaptureLessonChanged(LESSON_SELECTION_MESSAGE);
   }
   const id = 'note-' + draft.id.replace(/^capture-/, '');
   const previous = await tx.objectStore('lessonNotes').get(id);

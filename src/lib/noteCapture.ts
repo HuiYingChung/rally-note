@@ -1,6 +1,8 @@
 import { effectiveLessonStatus, isPast } from './clock';
 import type { Lesson, WorkingState } from './types';
 
+export const LESSON_SELECTION_MESSAGE = 'Choose a lesson date and time.';
+
 export interface CaptureDraft extends WorkingState {
   dirty: boolean;
   selectedDay?: string;
@@ -29,7 +31,7 @@ export function canCapture(lesson: Lesson | undefined): lesson is Lesson {
 
 export function captureErrors(draft: WorkingState, lesson: Lesson | undefined): string[] {
   const errors: string[] = [];
-  if (!canCapture(lesson)) errors.push('Choose a lesson date and time.');
+  if (!canCapture(lesson)) errors.push(LESSON_SELECTION_MESSAGE);
   if (!captureOriginal(draft).trim()) errors.push(draft.step === 'summary' ? 'Add lesson notes before saving.' : 'Enter lesson notes before saving.');
   return errors;
 }
