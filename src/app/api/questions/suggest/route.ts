@@ -15,7 +15,7 @@ export async function POST(request: Request) {
 
     getWatsonxConfig();
     const topic = learningTopics.find(candidate => topicIds.includes(candidate.id));
-    const suggestion = await cachedLiveCall(request, 'suggest', [text, topic?.title],
+    const suggestion = await cachedLiveCall(request, 'suggest', ['english-v1', text, topic?.title],
       () => suggestQuestionWithWatsonx(text, topic?.title));
     return Response.json({ suggestion });
   } catch (error) { return apiError(error); }

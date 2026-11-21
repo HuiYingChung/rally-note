@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Phase 3 tests: 62-card knowledge base, topic matching, net-shot differentiation,
+ * Teaching library tests: card coverage, topic matching, net-shot differentiation,
  * note-to-card matching, insufficient-evidence cases, and error page structure.
  */
 const test = require('node:test');
@@ -26,8 +26,8 @@ const post = async (handler, payload) => {
 
 // ─── 1. Card count and structure ──────────────────────────────────────────────
 
-test('reviewedTeachingCards contains exactly 62 entries, all with required fields', () => {
-  assert.equal(reviewedTeachingCards.length, 62, `expected 62 cards, got ${reviewedTeachingCards.length}`);
+test('reviewedTeachingCards contains exactly 100 entries, all with required fields', () => {
+  assert.equal(reviewedTeachingCards.length, 100);
   const ids = new Set();
   for (const card of reviewedTeachingCards) {
     assert.ok(card.id && typeof card.id === 'string', `card id missing: ${JSON.stringify(card)}`);
@@ -55,7 +55,7 @@ test('the topic registry covers all cards and each category contains its allotte
     assert.ok(card.learnerQuestion.trim(), card.id);
     counts[card.category] = (counts[card.category] || 0) + 1;
   }
-  assert.deepEqual(counts, { doubles: 12, forecourt: 10, rearcourt: 10, footwork: 8, service: 8, grip: 6, singles: 4, drills: 4 });
+  assert.deepEqual(counts, { doubles: 15, forecourt: 11, rearcourt: 16, footwork: 12, service: 11, grip: 9, singles: 13, drills: 13 });
 });
 
 test('every published learner question resolves to its reviewed card', () => {
@@ -69,7 +69,26 @@ test('every published learner question resolves to its reviewed card', () => {
   assert.equal(suggestCoachQuestion('I was slow changing grips between my forehand and backhand.'), card.learnerQuestion);
 });
 
-// ─── 2. 124 questions — 2 per card, check outcome and card identity ───────────
+test('Traditional Chinese notes can discover every card and mixed-language chat notes keep their context', () => {
+  for (const card of reviewedTeachingCards) {
+    const aliases = card.aliases.filter(alias => /\p{Script=Han}/u.test(alias));
+    assert.ok(aliases.length, card.id);
+    for (const alias of aliases) {
+      const note = '教練今天讓我練習' + alias + '，下一堂課再試。';
+      assert.ok(relatedCards(note).some(match => match.id === card.id), alias);
+    }
+  }
+  const chatNote = [
+    'You: 雙打輪轉的時候，我不知道什麼時候可以從後場去前場',
+    'AI tutor: Think about where your partner was as you moved forward. What did you notice about the space in front of you?',
+    'You: 我注意到搭檔已經退到後場，前面有空間。',
+  ].join('\n\n');
+  assert.equal(relatedCards(chatNote)[0]?.id, 'topic-doublesrotation');
+  assert.deepEqual(relatedCards('今天下雨，我晚到了十分鐘。'), []);
+  assert.equal(checkCoachQuestion('雙打輪轉的時候要穿哪個牌子的鞋？').outcome, 'insufficient_evidence');
+});
+
+// Two English questions per card, including an independently worded question.
 
 // Two question wordings per card ID → verified against expected card
 const cardQuestions = [
@@ -207,11 +226,53 @@ const cardQuestions = [
                                'What is a rally points drill?'],
 ];
 
+const newCardFollowUps = [
+  ['topic-rear-backhand-target', 'If I target the rear backhand, what reply should I watch for?'],
+  ['topic-patient-singles-rally', 'I keep rushing to finish the point. How can I keep the rally going?'],
+  ['topic-singles-smash-recovery-choice', 'I get stranded after my smash. What should I consider before smashing?'],
+  ['topic-net-shot-short-lift', 'Can I use a net shot to set up a smash if the opponent lifts short?'],
+  ['topic-left-handed-opponent', 'Where is the backhand corner of a left-handed opponent?'],
+  ['topic-cover-partner-drop', 'After my partner drops, where should I move to cover their net reply?'],
+  ['topic-flat-drive-counterattack', 'Can I use a flat drive to force a lift in doubles?'],
+  ['topic-play-away-doubles', 'One opponent takes every shot. Where can we place the shuttle?'],
+  ['topic-singles-performance-goal', 'How can I set a performance goal for my next singles game?'],
+  ['topic-how-the-rally-ended', 'If my opponent touched my winner, how should I record the point?'],
+  ['topic-review-shot-sequence', 'Can I trace the last two shots to see what set up the winner?'],
+  ['topic-read-shot-direction', 'I am guessing shot direction too early. What should I watch at contact?'],
+  ['topic-forehand-short-serve', 'How should I finish the racket swing for a forehand low serve?'],
+  ['topic-high-serve-contact', 'Where should I follow through on a high serve?'],
+  ['topic-serve-release-timing', 'I miss the shuttle when I serve. When should I release it?'],
+  ['topic-open-racket-face', 'What is an open racket face and which way do the strings point?'],
+  ['topic-index-finger-position', 'Should I point my index finger up the shaft or curl it around the handle?'],
+  ['topic-centre-string-contact', 'My forehand comes off the frame. Where on the strings should I meet the shuttle?'],
+  ['topic-underarm-backhand-swing', 'What path should the racket follow for an underarm backhand swing?'],
+  ['topic-backhand-smash-defence', 'When I defend a smash on my backhand, what should the follow-through look like?'],
+  ['topic-forehand-drive-swing', 'Where should the racket finish on a sidearm forehand drive?'],
+  ['topic-clear-body-rotation', 'How should I turn my hips on a clear from my forehand side?'],
+  ['topic-overhead-backhand-elbow', 'When should I raise my elbow on an overhead backhand?'],
+  ['topic-jump-smash-contact', 'What is the benefit of a jump smash for my contact point?'],
+  ['topic-forehand-swing-space', 'I have no room to swing my forehand. What can I change about where I stand?'],
+  ['topic-catch-and-freeze', 'In catch and freeze, what do I do with my feet after I catch the shuttle?'],
+  ['topic-called-shadow-footwork', 'In shadow footwork, where should I go after I mime the stroke?'],
+  ['topic-v-shaped-net-footwork', 'During alternating net feeds, where should I return between lunges?'],
+  ['topic-footwork-observer', 'What should a footwork observer look for when the opponent hits?'],
+  ['topic-smash-return-game', 'In a smash return game, how does the defender earn the point?'],
+  ['topic-clear-back-to-feeder', 'In a three-player clear drill, where should the receivers aim?'],
+  ['topic-drop-and-lift-rally', 'In a drop-and-lift rally, where should each partner send the shuttle?'],
+  ['topic-clear-clear-smash', 'In a half-court smash routine, what shot do we play before the smash?'],
+  ['topic-adapt-rally-space', 'If the shuttle keeps falling short, can we lower the net for practice?'],
+  ['topic-backhand-hand-feed', 'Can my partner toss to my backhand so I can practise contact?'],
+  ['topic-compare-clear-variants', 'How can an observer help me compare my clears?'],
+  ['topic-forehand-grip-peer-cue', 'Can a grip reminder help when my finger straightens during a forehand?'],
+  ['topic-balance-practice-match', 'When one player keeps winning, who could we give a head start in practice?'],
+];
+
 test('both English questions for every reviewed card resolve to its passage and full citation', async () => {
   const cardsById = new Map(reviewedTeachingCards.map(card => [card.id, card]));
-  assert.deepEqual(new Set(cardQuestions.map(([id]) => id)), new Set(cardsById.keys()));
-  assert.equal(cardQuestions.length, 62);
-  for (const [id, ...questions] of cardQuestions) {
+  const questionsByCard = [...cardQuestions, ...newCardFollowUps.map(([id, question]) => [id, cardsById.get(id).learnerQuestion, question])];
+  assert.deepEqual(new Set(questionsByCard.map(([id]) => id)), new Set(cardsById.keys()));
+  assert.equal(questionsByCard.length, 100);
+  for (const [id, ...questions] of questionsByCard) {
     assert.equal(new Set(questions).size, 2, id);
     const card = cardsById.get(id);
     for (const question of questions) {
@@ -364,6 +425,10 @@ test('a familiar stroke cannot establish an unrelated second claim or a personal
     'Can a round-the-head stroke be used to serve?',
     'What do I do with my thumb for a backhand clear?',
     'When is a flat drive from the rear court better than a smash?',
+    'How many points should we give as a head start in a practice match?',
+    'Should I use a sidearm forehand drive to treat my elbow pain?',
+    'Which racket brand is best for an underarm backhand swing?',
+    'Can I target the rear backhand with a short serve?',
   ]) {
     assert.deepEqual(checkCoachQuestion(question), { outcome: 'insufficient_evidence' }, question);
   }
@@ -380,7 +445,7 @@ test('relatedConcept returns at most 1 card and never returns a card for unrepre
   assert.equal(doubles.cardId, 'topic-doublesdefence');
 });
 
-// ─── 8. 62 card count consistency check via API route ────────────────────────
+// ─── 8. Category coverage via API route ──────────────────────────────────────
 
 test('related API returns match for all 8 categories, no_match for unrepresented', async () => {
   const cases = [

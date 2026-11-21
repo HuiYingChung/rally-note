@@ -6,8 +6,8 @@ const { checkCoachQuestion, learningTopics, reviewedTeachingCards } = require('.
 
 test('every stable teaching card has one category, a distinct learner question and a supported use case', () => {
   const expectedCounts = {
-    doubles: 12, forecourt: 10, rearcourt: 10, footwork: 8,
-    service: 8, grip: 6, singles: 4, drills: 4,
+    doubles: 15, forecourt: 11, rearcourt: 16, footwork: 12,
+    service: 11, grip: 9, singles: 13, drills: 13,
   };
   const expectedLicenses = {
     'CC BY 4.0': 'https://creativecommons.org/licenses/by/4.0/',

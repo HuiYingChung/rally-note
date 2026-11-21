@@ -3,6 +3,8 @@ import type { Lesson, LessonNote, TeachingCard } from './types';
 import { fold, makeCardSearch, makeSourceCheck } from './knowledge-search';
 import { effectiveLessonStatus, lessonStartMs, now } from './clock';
 import { ApiInputError } from './api-input';
+import { additionalTeachingCards } from './teaching-cards';
+import type { CardSource } from './teaching-cards/card-entry';
 
 // ─── Learning topics (stable IDs, displayed in dropdowns) ────────────────────
 // Add new topics here; keep existing IDs unchanged.
@@ -234,25 +236,28 @@ const teachingSources = {
   },
 } as const;
 
-function teachingSource(key: keyof typeof teachingSources, sourceSection: string, fragment = '', note = '') {
-  const source = teachingSources[key];
-  const attribution = source.license === OGL_V3
+function sourceAttribution(source: CardSource): string {
+  return source.license === OGL_V3 && source.author === 'Oak National Academy'
     ? `“${source.title}”, a physical education lesson by Oak National Academy, licensed under Open Government Licence v3.0 (OGL).`
     : `Adapted from “${source.title}” by ${source.author} (${source.license}).`;
+}
+
+function teachingSource(key: keyof typeof teachingSources, sourceSection: string, fragment = '', note = '') {
+  const source = teachingSources[key];
   return {
     sourceAuthor: source.author,
     sourceTitle: source.title,
     sourceSection,
     sourceUrl: source.url + fragment,
     license: source.license,
-    attribution,
+    attribution: sourceAttribution(source),
     adaptationNote: note ? `${source.adaptation} ${note}` : source.adaptation,
     contentVersion: '1.1',
     reviewDate: '2026-11-19',
   };
 }
 
-// ─── Reviewed teaching cards (62 total) ──────────────────────────────────────
+// Original teaching cards. Their IDs are also used in saved journals.
 // Card IDs must remain stable across deployments; they are stored in IndexedDB.
 // The original Phase 1/2 card keeps its ID: topic-doublesdefence.
 const cardPassages: readonly TeachingCard[] = [
@@ -262,7 +267,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: D_DEF,
     title: 'Doubles defensive formation',
-    aliases: ['doubles defence', 'doubles defense', 'defensive formation', 'side by side', 'defending together'],
+    aliases: ['doubles defence', 'doubles defense', 'defensive formation', 'side by side', 'defending together', '雙打防守站位', '雙打防守', '雙打並排防守'],
     passage: 'When defending in doubles, partners stand side by side to cover the width of the court.',
     sourceAuthor: 'UGA PEDB Program',
     sourceTitle: 'Ch.1 – Badminton',
@@ -280,7 +285,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: D_ATK,
     title: 'Doubles attacking formation',
-    aliases: ['doubles attack', 'front and back', 'attack formation', 'offensive positioning', 'doubles offensive stance'],
+    aliases: ['doubles attack', 'front and back', 'attack formation', 'offensive positioning', 'doubles offensive stance', '雙打進攻站位', '雙打進攻', '前後進攻隊形'],
     passage: "Use front-and-back formation when attacking in doubles. One partner covers the net while the other attacks from the rear.",
     ...teachingSource("ugaStrategy", "Doubles"),
   },
@@ -288,15 +293,15 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: D_COMMS,
     title: 'Calling the shuttle in doubles',
-    aliases: ['calling the shuttle', 'mine or yours', 'doubles communication', 'calling out in doubles', 'who takes the shot'],
+    aliases: ['calling the shuttle', 'mine or yours', 'doubles communication', 'calling out in doubles', 'who takes the shot', '雙打喊球', '搭檔喊球'],
     passage: "Agree on an early call for a shuttle either partner can reach. For example, call “mine” as you move to take it so your partner can cover the next reply.",
     ...teachingSource("oakDoubles", "Communicating effectively in games", "", "The example call illustrates the communication task in the lesson."),
   },
 
   {
     id: 'topic-doublesrotation',
-    title: "Switching formation as the attack changes hands",
-    aliases: ['rotation after clear', 'switching after defence', 'transitioning from defence to attack', 'defensive clear rotation'],
+    title: "Doubles rotation when the attack changes hands",
+    aliases: ['doubles rotation', 'switching formation as the attack changes hands', 'rotation after clear', 'switching after defence', 'transitioning from defence to attack', 'defensive clear rotation', '雙打輪轉', '雙打輪轉站位', '輪轉', '攻守換位'],
     passage: "After your pair sends a defensive clear, spread alongside each other to defend. When the opponents lift to your rear attacker, one player can move forward to cover the return.",
     ...teachingSource("wikibooksStrategy", "Doubles", "#Doubles"),
   },
@@ -304,7 +309,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: 'topic-midcourt-coverage',
     title: 'Covering the middle in doubles',
-    aliases: ['middle court doubles', 'midcourt gap', 'covering the centre', 'who covers the middle', 'central court coverage'],
+    aliases: ['middle court doubles', 'midcourt gap', 'covering the centre', 'who covers the middle', 'central court coverage', '雙打中路球', '中路球誰接'],
     passage: "When a shuttle comes between the two defenders, look for the player who can take it on the forehand. Agree on a call for situations where both could reach it.",
     ...teachingSource("oakDoubles", "Key learning points"),
   },
@@ -312,7 +317,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: 'topic-doubles-partner-cover',
     title: 'Covering for your partner after they attack',
-    aliases: ['partner went to net', 'cover the rear', 'staying back when partner attacks', 'recovery after partner attacks', 'partner up front coverage'],
+    aliases: ['partner went to net', 'cover the rear', 'staying back when partner attacks', 'recovery after partner attacks', 'partner up front coverage', '搭檔上網後補位', '隊友上網我補後場'],
     passage: "As your partner moves up to attack the net, move behind them to cover the rear. Two players following the same short shot would leave the back open.",
     ...teachingSource("oakDoubles", "Common misconception"),
   },
@@ -320,7 +325,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: 'topic-doubles-serve-position',
     title: 'Server and partner positions at the start of a rally',
-    aliases: ['where to stand when serving doubles', 'serving position doubles', 'position at serve doubles', 'doubles serve setup'],
+    aliases: ['where to stand when serving doubles', 'serving position doubles', 'position at serve doubles', 'doubles serve setup', '雙打發球站位', '發球時搭檔站哪裡'],
     passage: "In a common doubles service setup, the partner starts behind the server. The server is closer to a short reply and the partner can cover a return that goes deeper.",
     ...teachingSource("germanBadminton", "Damen- und Herrendoppel", "#Damen-_und_Herrendoppel"),
   },
@@ -328,7 +333,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: 'topic-doubles-smash-cover',
     title: 'Covering after a doubles smash',
-    aliases: ['after smash doubles', 'partner covers after smash', 'returning to position after smash'],
+    aliases: ['after smash doubles', 'partner covers after smash', 'returning to position after smash', '搭檔殺球後封網', '後排殺球前排補位'],
     passage: "When your rear partner smashes, look for a block you can intercept in front. Leave a high return that passes over you for the rear player.",
     ...teachingSource("wikibooksStrategy", "Doubles", "#Doubles"),
   },
@@ -336,7 +341,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: 'topic-doubles-lift-reposition',
     title: 'Repositioning after lifting in doubles',
-    aliases: ['after a lift doubles', 'moving back after lift', 'defensive reset after lift', 'both move back after lift'],
+    aliases: ['after a lift doubles', 'moving back after lift', 'defensive reset after lift', 'both move back after lift', '雙打挑球後退防', '挑球後並排防守'],
     passage: "After lifting defensively, move alongside your partner. Divide the width of the court so each of you can cover one side against the next smash.",
     ...teachingSource("wikibooksStrategy", "Doubles", "#Doubles"),
   },
@@ -344,7 +349,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: 'topic-doubles-attack-down-line',
     title: 'Attacking down the line in doubles',
-    aliases: ['straight smash doubles', 'down the line in doubles', 'line attack doubles'],
+    aliases: ['straight smash doubles', 'down the line in doubles', 'line attack doubles', '雙打直線殺球', '雙打攻直線'],
     passage: "A down-the-line attack travels straight along your side of the court. From the right sideline, for example, a straight smash targets the defender ahead of you.",
     ...teachingSource("germanBadminton", "Schlagarten", "#Schlagarten", "The sideline example illustrates the distinction between straight and diagonal shots."),
   },
@@ -352,7 +357,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: 'topic-doubles-shot-selection',
     title: 'Choosing your shot in doubles based on shuttle height',
-    aliases: ['shot choice doubles', 'selecting shot doubles', 'what shot to play doubles', 'shuttle height doubles decision'],
+    aliases: ['shot choice doubles', 'selecting shot doubles', 'what shot to play doubles', 'shuttle height doubles decision', '雙打擊球高度選球', '雙打高低點選球'],
     passage: "A high shuttle can be hit down into court. At the net, a low shuttle needs to travel upward first. Choose a soft net reply or lift to the rear.",
     ...teachingSource("englishBadminton", "Vertical position of the shuttlecock", "#Vertical_position_of_the_shuttlecock"),
   },
@@ -360,7 +365,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: 'topic-doubles-attack-crosscourt',
     title: 'Attacking cross-court in doubles',
-    aliases: ['cross court smash doubles', 'diagonal attack doubles', 'cross-court in doubles'],
+    aliases: ['cross court smash doubles', 'diagonal attack doubles', 'cross-court in doubles', '雙打對角殺球', '雙打斜線進攻'],
     passage: "From a sideline, a cross-court attack sends the shuttle diagonally towards the opposite side. Use this direction to aim at the far-side defender.",
     ...teachingSource("germanBadminton", "Schlagarten", "#Schlagarten", "The sideline example illustrates the direction described in the source."),
   },
@@ -370,7 +375,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: NETSHOT,
     title: 'Forehand net shot',
-    aliases: ['forehand net', 'forehand hairpin', 'placing the shuttle at the net forehand', 'forehand drop at net'],
+    aliases: ['forehand net', 'forehand hairpin', 'placing the shuttle at the net forehand', 'forehand drop at net', '正手放網', '放網', '網前放小球', '正手網前小球'],
     passage: "On the forehand side, lead the stroke with your palm. Use a gentle upward touch from below the tape to land the shuttle close on the other side.",
     ...teachingSource("englishBadminton", "Strokes and Vertical position of the shuttlecock", "#Strokes"),
   },
@@ -378,7 +383,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: 'topic-backhand-netshot',
     title: 'Backhand net shot',
-    aliases: ['backhand net', 'backhand hairpin', 'backhand at the net', 'backhand net drop'],
+    aliases: ['backhand net', 'backhand hairpin', 'backhand at the net', 'backhand net drop', '反手放網', '反手網前小球'],
     passage: "Practise a backhand-only net exchange with a partner. Bring the racket close to the shuttle, keep the backswing small and finish with a short follow-through.",
     ...teachingSource("oakNet", "Common misconception and Teacher tip"),
   },
@@ -386,7 +391,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: LIFT,
     title: 'Forehand lift from the net',
-    aliases: ['forehand lift', 'forehand lob', 'lifting from net forehand', 'forehand underarm clear', 'sending it deep forehand'],
+    aliases: ['forehand lift', 'forehand lob', 'lifting from net forehand', 'forehand underarm clear', 'sending it deep forehand', '正手挑球', '挑球', '正手網前挑後場'],
     passage: "From the forehand side of the net, send the shuttle high over your opponent and deep into court. The extra flight time helps you recover.",
     ...teachingSource("frenchBadminton", "Coups principaux", "#Coups_principaux"),
   },
@@ -394,7 +399,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: 'topic-backhand-lift',
     title: 'Backhand lift from the net',
-    aliases: ['backhand lift', 'backhand lob', 'backhand underarm lift', 'lifting deep backhand side', 'backhand underhand lob'],
+    aliases: ['backhand lift', 'backhand lob', 'backhand underarm lift', 'lifting deep backhand side', 'backhand underhand lob', '反手挑球', '反手挑後場'],
     passage: "Lead with the back of your hand. Lift a low shuttle up and deep from your backhand forecourt.",
     ...teachingSource("englishBadminton", "Strokes and Vertical position of the shuttlecock", "#Strokes"),
   },
@@ -402,7 +407,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: NETPUSH,
     title: 'Net push',
-    aliases: ['pushing over the net', 'net push shot', 'flat push doubles', 'driving it past the front player'],
+    aliases: ['pushing over the net', 'net push shot', 'flat push doubles', 'driving it past the front player', '網前推球', '推球過前排'],
     passage: "Near tape height, push flat past the net player into the opposing front midcourt.",
     ...teachingSource("englishBadminton", "Vertical position of the shuttlecock", "#Vertical_position_of_the_shuttlecock"),
   },
@@ -410,7 +415,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: NETKILL,
     title: 'Net kill',
-    aliases: ['net kill', 'killing at the net', 'putaway at net', 'intercepting high at net', 'hitting down at the net'],
+    aliases: ['net kill', 'killing at the net', 'putaway at net', 'intercepting high at net', 'hitting down at the net', '網前撲球', '網前撲殺'],
     passage: "When a loose shuttle sits well above the tape, strike it down with a short action. Bring your racket back promptly after contact.",
     ...teachingSource("frenchTechniques", "Kill", "#Kill"),
   },
@@ -418,7 +423,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: CCNET,
     title: 'Cross-court net shot',
-    aliases: ['cross court net', 'diagonal net shot', 'guiding it to the other corner', 'hooking it cross-court', 'angled net shot'],
+    aliases: ['cross court net', 'diagonal net shot', 'guiding it to the other corner', 'hooking it cross-court', 'angled net shot', '網前勾對角', '勾對角網前球'],
     passage: "At the net, turn the forearm to direct your racket face towards the opposite net post. Guide the shuttle short into that far front corner.",
     ...teachingSource("frenchTechniques", "Contre-amorti croisé", "#Contre-amorti_crois%C3%A9"),
   },
@@ -426,7 +431,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: SPIN,
     title: 'Spinning (tumbling) net shot',
-    aliases: ['tumbling net shot', 'spinning net', 'spin net', 'rolling net shot', 'shuttle tumbles over net'],
+    aliases: ['tumbling net shot', 'spinning net', 'spin net', 'rolling net shot', 'shuttle tumbles over net', '網前搓球', '搓球', '搓網球'],
     passage: "Brush across the shuttle to make it tumble as it crosses the net. An opponent who waits for it to settle has to play it lower.",
     ...teachingSource("frenchTechniques", "Spin in et out", "#Spin_in_et_out"),
   },
@@ -434,7 +439,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: NSEL,
     title: 'Choosing between a net shot and a lift based on shuttle height',
-    aliases: ['net shot or lift choice', 'shuttle above or below tape', 'deciding net shot or lift', 'height at net decision'],
+    aliases: ['net shot or lift choice', 'shuttle above or below tape', 'deciding net shot or lift', 'height at net decision', '放網還是挑球', '網前選球'],
     passage: "A low forecourt shuttle must travel upward first. Play softly just over the net or lift deep. A shuttle well above the tape gives you a downward attacking option.",
     ...teachingSource("englishBadminton", "Vertical position of the shuttlecock", "#Vertical_position_of_the_shuttlecock"),
   },
@@ -442,7 +447,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: D_INTER,
     title: 'Front-court interception in doubles',
-    aliases: ['intercepting at the net doubles', 'front player interception', 'cutting off returns at net', 'doubles net interception', 'front row interception doubles'],
+    aliases: ['intercepting at the net doubles', 'front player interception', 'cutting off returns at net', 'doubles net interception', 'front row interception doubles', '前場攔截', '雙打封網'],
     passage: "From the front, watch for a short block after your partner smashes. After a rear-court drop, move towards the net to intercept a possible net reply.",
     ...teachingSource("wikibooksStrategy", "Doubles", "#Doubles"),
   },
@@ -452,7 +457,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: CLEAR,
     title: 'Forehand clear (overhead)',
-    aliases: ['overhead clear', 'forehand overhead clear', 'high clear', 'playing a clear to the back', 'sending it deep overhead'],
+    aliases: ['overhead clear', 'forehand overhead clear', 'high clear', 'playing a clear to the back', 'sending it deep overhead', '正手高遠球', '高遠球', '長球', '正手長球'],
     passage: "Turn sideways and prepare the racket high behind your shoulder. Contact the shuttle overhead on your forehand and send it deep towards the far baseline.",
     ...teachingSource("ugaClear", "Forehand Clear"),
   },
@@ -460,7 +465,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: 'topic-backhand-clear',
     title: 'Backhand clear',
-    aliases: ['backhand overhead clear', 'backhand deep shot', 'backhand clear rear court', 'defensive backhand clear'],
+    aliases: ['backhand overhead clear', 'backhand deep shot', 'backhand clear rear court', 'defensive backhand clear', '反手高遠球', '後場反手長球'],
     passage: "When you cannot reach the shuttle with a forehand, turn towards the backcourt with a backhand grip. Reach up and send the shuttle deep.",
     ...teachingSource("ugaClear", "Backhand Clear"),
   },
@@ -468,7 +473,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: DRIVE,
     title: 'Drive shot',
-    aliases: ['flat drive', 'drive shot', 'flat smash', 'drive in badminton', 'flat fast shot'],
+    aliases: ['flat drive', 'drive shot', 'flat smash', 'drive in badminton', 'flat fast shot', '平抽球', '平抽', '平抽擋', '平抽快擋'],
     passage: "In a quick midcourt exchange, send a drive flat across the net. You can use a forehand or a backhand according to which side the shuttle reaches.",
     ...teachingSource("ugaStrokes", "Drive"),
   },
@@ -476,7 +481,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: SMASH,
     title: 'Smash: contact point and body position',
-    aliases: ['smash contact', 'overhead smash', 'hitting the smash', 'smash technique', 'smash contact point'],
+    aliases: ['smash contact', 'overhead smash', 'hitting the smash', 'smash technique', 'smash contact point', '殺球擊球點', '殺球', '殺球的擊球點'],
     passage: "Turn sideways and track the descending shuttle. Contact it high and just in front of you so you can drive it steeply down into court.",
     ...teachingSource("ugaStrokes", "Smash"),
   },
@@ -484,7 +489,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: DROP,
     title: 'Overhead drop shot (attacking drop)',
-    aliases: ['drop shot', 'overhead drop', 'slowing it down from the back', 'drop from rear court', 'slow drop shot'],
+    aliases: ['drop shot', 'overhead drop', 'slowing it down from the back', 'drop from rear court', 'slow drop shot', '頭頂吊球', '吊球', '切球', '後場吊球'],
     passage: "When your opponent is waiting deep, play a controlled overhead drop to land just beyond the net. The short placement draws the receiver forward.",
     ...teachingSource("ugaStrokes", "Drop Shot"),
   },
@@ -492,7 +497,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: OHEAD,
     title: 'Disguising overhead shots with identical preparation',
-    aliases: ['same preparation overhead', 'deception overhead', 'identical swing overhead', 'disguise smash drop clear', 'deceptive overhead'],
+    aliases: ['same preparation overhead', 'deception overhead', 'identical swing overhead', 'disguise smash drop clear', 'deceptive overhead', '高遠球與吊球的假動作', '相同引拍動作'],
     passage: "Prepare your overhead drop as you would for a smash. Ease the racket speed just before contact so the shuttle lands close to the net.",
     ...teachingSource("knsuOverhead", "Vorhand-Überkopfschläge (p. 3)"),
   },
@@ -500,7 +505,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: 'topic-round-the-head',
     title: 'Round-the-head shot',
-    aliases: ['round the head', 'over the head on backhand side', 'around-the-head', 'hitting forehand on backhand side'],
+    aliases: ['round the head', 'over the head on backhand side', 'around-the-head', 'hitting forehand on backhand side', '頭頂繞頭擊球', '繞頭擊球'],
     passage: "If you reach the backhand rear corner early enough, reach across your head for an overhead forehand. This lets you keep the court in view.",
     ...teachingSource("englishBadminton", "Strokes", "#Strokes"),
   },
@@ -508,7 +513,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: 'topic-smash-angle',
     title: 'Varying the smash angle and direction',
-    aliases: ['smash to the body', 'angled smash', 'varying smash', 'smash down the line vs cross-court', 'smash direction'],
+    aliases: ['smash to the body', 'angled smash', 'varying smash', 'smash down the line vs cross-court', 'smash direction', '變換殺球角度', '殺球角度變化'],
     passage: "Practise placing a smash near the sideline, taking off pace if needed for accuracy. In doubles, the space between the defenders offers a different target.",
     ...teachingSource("frenchTechniques", "Le smash", "#Le_smash"),
   },
@@ -516,7 +521,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: 'topic-crosscourt-drop',
     title: 'Cross-court drop shot',
-    aliases: ['cross-court drop', 'diagonal drop', 'cutting the drop cross-court', 'sliced drop'],
+    aliases: ['cross-court drop', 'diagonal drop', 'cutting the drop cross-court', 'sliced drop', '對角吊球', '斜線吊球'],
     passage: "Show a straight overhead preparation, then slice the shuttle to send a drop diagonally to the other front corner. The change of direction can disguise your target.",
     ...teachingSource("frenchTechniques", "Le slice", "#Le_slice"),
   },
@@ -524,7 +529,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: 'topic-flat-drive-rearcourt',
     title: 'Flat drive from the rear court',
-    aliases: ['driving from the back', 'half-court drive', 'flat shot from baseline', 'fast flat shot rear court'],
+    aliases: ['driving from the back', 'half-court drive', 'flat shot from baseline', 'fast flat shot rear court', '後場平抽', '後場平快球'],
     passage: "Record a flat stroke played from the back of the court as a rear-court drive. Note where you made contact and whether the shuttle travelled flat.",
     ...teachingSource("rearDriveStudy", "II-B. Badminton Video Dataset", "", "RallyNote applies the study’s stroke classification to a learner’s match notes."),
   },
@@ -534,7 +539,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: READY,
     title: 'Ready stance',
-    aliases: ['ready position', 'base position', 'split step preparation', 'waiting stance', 'athletic stance'],
+    aliases: ['ready position', 'base position', 'split step preparation', 'waiting stance', 'athletic stance', '接球準備姿勢', '羽球預備姿勢'],
     passage: "Reset into a ready stance after each shot. Be prepared to move as soon as you see where the next shuttle is heading.",
     ...teachingSource("oakOutwitting", "Key learning points and Common misconception"),
   },
@@ -542,7 +547,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: SPLIT,
     title: 'Split step timing',
-    aliases: ['split step', 'jump split', 'split step timing', 'timing the split step', 'when to split step'],
+    aliases: ['split step', 'jump split', 'split step timing', 'timing the split step', 'when to split step', '分腿墊步', '啟動步', '啟動小跳'],
     passage: "Begin a small split step as your opponent is about to strike. Loading your legs then helps you push off once you read the shot.",
     ...teachingSource("oakAdvancedMovement", "Key learning points"),
   },
@@ -550,7 +555,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: RECOV,
     title: 'Recovering to base position after a shot',
-    aliases: ['returning to base', 'base position recovery', 'recovering after playing', 'moving back to centre after shot'],
+    aliases: ['returning to base', 'base position recovery', 'recovering after playing', 'moving back to centre after shot', '擊球後回位', '回位', '回到中心位置'],
     passage: "In singles, move back towards a central base between shots. From there, cover the most likely reply.",
     ...teachingSource("oakFootwork", "Key learning points"),
   },
@@ -558,7 +563,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: FWORK,
     title: 'Lunge to the front court',
-    aliases: ['lunging forward', 'front court lunge', 'extending to the net', 'step and lunge to net', 'big step to the net'],
+    aliases: ['lunging forward', 'front court lunge', 'extending to the net', 'step and lunge to net', 'big step to the net', '網前跨步', '上網弓箭步'],
     passage: "Reach a short shuttle with a long final lunge. Stop there to make contact so your momentum does not carry you past the shot.",
     ...teachingSource("oakAdvancedMovement", "Common misconception"),
   },
@@ -566,7 +571,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: 'topic-crossstep',
     title: 'Using the chassé and cross-step to cover court quickly',
-    aliases: ['chasse step', 'cross step', 'shuffle step', 'side shuffle', 'lateral footwork', 'moving sideways fast'],
+    aliases: ['chasse step', 'cross step', 'shuffle step', 'side shuffle', 'lateral footwork', 'moving sideways fast', '併步與交叉步', '交叉步移動'],
     passage: "In a chassé, the trailing foot follows the lead foot. In a cross-behind step it crosses behind. Practise staying balanced as you strike and return to base.",
     ...teachingSource("footworkStudy", "4. Discussion"),
   },
@@ -574,7 +579,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: 'topic-backcourt-footwork',
     title: 'Moving to the rear court for overhead shots',
-    aliases: ['moving to the back', 'rear court footwork', 'backpedalling to smash', 'getting into position for overhead', 'approaching the smash'],
+    aliases: ['moving to the back', 'rear court footwork', 'backpedalling to smash', 'getting into position for overhead', 'approaching the smash', '後場步法', '後退擊球步法'],
     passage: "For a forehand overhead, turn side-on with your non-racket foot in front. Take the racket up early so you can meet the shuttle above the hitting shoulder.",
     ...teachingSource("ugaClear", "Forehand Clear"),
   },
@@ -582,7 +587,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: 'topic-after-net-recovery',
     title: 'Recovering from the net back to base position',
-    aliases: ['recovering from front court', 'moving back after net shot', 'returning to mid-court after net', 'recovery from net area'],
+    aliases: ['recovering from front court', 'moving back after net shot', 'returning to mid-court after net', 'recovery from net area', '放網後回位', '網前回位'],
     passage: "As soon as you finish your net shot, push back out of the lunge. Regain your base before the next exchange.",
     ...teachingSource("oakFootwork", "Keywords (Lunge)"),
   },
@@ -590,7 +595,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: 'topic-footwork-rhythm',
     title: 'Maintaining a consistent footwork rhythm',
-    aliases: ['footwork rhythm', 'consistent footwork', 'footwork timing', 'foot speed consistency', 'moving efficiently between shots'],
+    aliases: ['footwork rhythm', 'consistent footwork', 'footwork timing', 'foot speed consistency', 'moving efficiently between shots', '步法節奏', '步伐節奏'],
     passage: "During a practice rally, link each approach, stroke and recovery. Get back towards the middle between contacts so you can change direction for the next shot.",
     ...teachingSource("oakThrowBadminton", "Common misconception"),
   },
@@ -600,7 +605,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: S_SERVE,
     title: 'Short serve (low serve)',
-    aliases: ['low serve', 'short serve', 'flat serve', 'short service', 'serving short'],
+    aliases: ['low serve', 'short serve', 'flat serve', 'short service', 'serving short', '發短球', '低發球', '發小球'],
     passage: "Aim a low serve just beyond the short service line in the diagonally opposite box. A low flight gives the receiver less height for an attack.",
     ...teachingSource("ugaServing", "Short Serve"),
   },
@@ -608,7 +613,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: L_SERVE,
     title: 'High long serve (singles)',
-    aliases: ['high serve', 'long serve', 'deep serve', 'high deep serve', 'serving long in singles'],
+    aliases: ['high serve', 'long serve', 'deep serve', 'high deep serve', 'serving long in singles', '發高遠球', '高遠發球'],
     passage: "In singles, send a high serve deep into the receiving court. Aim for a steep descent near the back line to move the receiver away from the net.",
     ...teachingSource("ugaServing", "Deep (Long) Serve"),
   },
@@ -616,7 +621,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: S_PLAC,
     title: 'Varying serve placement',
-    aliases: ['changing serve target', 'serve placement', 'serving to different targets', 'varying serve direction'],
+    aliases: ['changing serve target', 'serve placement', 'serving to different targets', 'varying serve direction', '變換發球落點', '發球落點變化'],
     passage: "Vary how far your serve travels. Adjust the power so the receiver has to be ready for short and deep placements.",
     ...teachingSource("oakServeTactics", "Key learning points"),
   },
@@ -624,7 +629,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: S_RET,
     title: 'Receiving the short serve',
-    aliases: ['returning the short serve', 'receiving serve', 'service return', 'short serve return', 'reading the serve'],
+    aliases: ['returning the short serve', 'receiving serve', 'service return', 'short serve return', 'reading the serve', '接短發球', '接發球', '接發短球'],
     passage: "Read the height of a short serve. From low down, play a soft net reply or lift deep. Near tape height, you can try a flatter push.",
     ...teachingSource("englishBadminton", "Vertical position of the shuttlecock", "#Vertical_position_of_the_shuttlecock", "The short-serve example applies the source’s height-based choice of stroke."),
   },
@@ -632,7 +637,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: 'topic-backhand-serve',
     title: 'Backhand short serve technique',
-    aliases: ['backhand serve', 'backhand low serve', 'underarm backhand serve', 'short serve backhand'],
+    aliases: ['backhand serve', 'backhand low serve', 'underarm backhand serve', 'short serve backhand', '反手短發球', '反手發短球'],
     passage: "Hold the shuttle by its feathers with the cork pointing down. Use a backhand grip and push forwards with your thumb to direct the low serve.",
     ...teachingSource("ugaServing", "Short Serve"),
   },
@@ -640,7 +645,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: 'topic-serve-next-shot',
     title: "Planning the shot after your serve",
-    aliases: ['position after serving', 'recovery after serve', 'where to stand after serving', 'next move after serving'],
+    aliases: ['position after serving', 'recovery after serve', 'where to stand after serving', 'next move after serving', '發球後的下一拍', '準備發球後的第三拍'],
     passage: "Plan a second shot as you serve. Drawing the receiver forward can open space behind them, while moving them back can leave the front open.",
     ...teachingSource("oakServeTactics", "Key learning points"),
   },
@@ -648,7 +653,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: 'topic-serve-flick',
     title: 'Flick serve in doubles',
-    aliases: ['flick serve', 'surprise high serve doubles', 'catching receiver off guard serve', 'disguised high serve'],
+    aliases: ['flick serve', 'surprise high serve doubles', 'catching receiver off guard serve', 'disguised high serve', '偷發後場', '雙打偷發長球'],
     passage: "If the receiver anticipates your low serve, vary it with a flick. The occasional deeper serve makes it harder to commit early to attacking the net.",
     ...teachingSource("wikibooksStrategy", "Doubles", "#Doubles"),
   },
@@ -656,7 +661,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: 'topic-serve-return-doubles',
     title: 'Return of serve in doubles',
-    aliases: ['returning serve in doubles', 'doubles service return', 'doubles receive position', 'doubles serve return options'],
+    aliases: ['returning serve in doubles', 'doubles service return', 'doubles receive position', 'doubles serve return options', '雙打接發球', '雙打接發選擇'],
     passage: "Look for a chance to press towards the net on the return of serve. If the opponents leave a gap between them, that is one target for your return.",
     ...teachingSource("ugaStrategy", "Doubles"),
   },
@@ -666,7 +671,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: FGRIP,
     title: 'Forehand grip',
-    aliases: ['forehand grip', 'basic grip', 'standard grip', 'handshake grip', 'v-shape grip'],
+    aliases: ['forehand grip', 'basic grip', 'standard grip', 'handshake grip', 'v-shape grip', '正手握拍', '正手基本握法'],
     passage: "Take the handle as if shaking hands. Leave space for a V between thumb and index finger and let the handle rest loosely in the fingers.",
     ...teachingSource("ugaGrips", "Forehand Grip"),
   },
@@ -674,7 +679,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: BGRIP,
     title: 'Backhand grip: thumb placement',
-    aliases: ['backhand grip', 'thumb on grip', 'backhand thumb position', 'turning grip for backhand'],
+    aliases: ['backhand grip', 'thumb on grip', 'backhand thumb position', 'turning grip for backhand', '反手握拍', '反手拇指握法'],
     passage: "From the forehand grip, turn the racket slightly and rest the thumb against the back bevel of the handle. Press with the thumb for support.",
     ...teachingSource("ugaGrips", "Backhand Grip"),
   },
@@ -682,7 +687,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: GCHG,
     title: 'Switching grips between shots',
-    aliases: ['grip change', 'changing grip', 'switching forehand backhand grip', 'quick grip change', 'grip rotation'],
+    aliases: ['grip change', 'changing grip', 'switching forehand backhand grip', 'quick grip change', 'grip rotation', '正反手換握', '正反手轉換握拍'],
     passage: "Changing from forehand to backhand involves a small turn of the handle. Practise finding the thumb support for a backhand, then returning to the handshake grip.",
     ...teachingSource("ugaGrips", "Forehand Grip and Backhand Grip"),
   },
@@ -690,7 +695,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: 'topic-grip-tension',
     title: 'Grip tension and relaxation',
-    aliases: ['relaxed grip', 'loose grip', 'grip pressure', 'squeezing the racket', 'grip tightness'],
+    aliases: ['relaxed grip', 'loose grip', 'grip pressure', 'squeezing the racket', 'grip tightness', '握拍鬆緊', '握拍太緊'],
     passage: "Keep the fingers relaxed between shots. Close them more firmly just before contact on a power stroke. A delicate net reply needs a lighter touch.",
     ...teachingSource("germanBadminton", "Schlägerhaltung", "#Schl%C3%A4gerhaltung"),
   },
@@ -698,7 +703,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: 'topic-panhandle-grip',
     title: 'Panhandle (frying-pan) grip for net play',
-    aliases: ['panhandle grip', 'frying pan grip', 'net grip', 'flat grip net', 'net shot grip'],
+    aliases: ['panhandle grip', 'frying pan grip', 'net grip', 'flat grip net', 'net shot grip', '平底鍋握法', '蒼蠅拍握法'],
     passage: "A panhandle or frying-pan grip can suit a forehand kill when the shuttle sits in front of you at the net. Switch back for strokes that need a different racket angle.",
     ...teachingSource("germanBadminton", "Schlägerhaltung", "#Schl%C3%A4gerhaltung"),
   },
@@ -706,7 +711,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: 'topic-short-grip',
     title: 'Short grip and wrist control',
-    aliases: ['short grip', 'choking up', 'grip shorter', 'moving hand up handle', 'choking down'],
+    aliases: ['short grip', 'choking up', 'grip shorter', 'moving hand up handle', 'choking down', '網前短握拍', '握短球拍'],
     passage: "For close forecourt exchanges, move the hand a little nearer the shaft. A shorter hold can improve accuracy when controlling the racket near the net.",
     ...teachingSource("ugaGrips", "Forehand Grip"),
   },
@@ -716,7 +721,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: SINGS,
     title: 'Moving your singles opponent to all four corners',
-    aliases: ['four corners singles', 'opening up the court singles', 'moving opponent', 'corner to corner singles', 'hitting to all corners'],
+    aliases: ['four corners singles', 'opening up the court singles', 'moving opponent', 'corner to corner singles', 'hitting to all corners', '單打四角調動', '調動對手四個角'],
     passage: "Use the four corners to make a singles opponent change direction. If they recover towards one side, look for an open corner on the other.",
     ...teachingSource("ugaStrategy", "Singles"),
   },
@@ -724,7 +729,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: 'topic-singles-clear-time',
     title: 'Using clears to recover time in singles',
-    aliases: ['clearing to buy time', 'defensive clear singles', 'using clears to recover', 'buying time with a clear'],
+    aliases: ['clearing to buy time', 'defensive clear singles', 'using clears to recover', 'buying time with a clear', '單打高遠球爭取時間', '高遠球爭取回位時間'],
     passage: "When you need time in singles, send a high clear deep into the backcourt. Use its flight to recover towards your base before the next stroke.",
     ...teachingSource("ugaClear", "Clear"),
   },
@@ -732,7 +737,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: 'topic-singles-speed-variation',
     title: 'Varying pace in singles rallies',
-    aliases: ['changing pace singles', 'varying speed', 'slow and fast shots singles', 'speed variation singles'],
+    aliases: ['changing pace singles', 'varying speed', 'slow and fast shots singles', 'speed variation singles', '單打節奏變化', '單打變速'],
     passage: "Change pace during a singles rally. For example, mix a quicker exchange with a slower shot so your opponent cannot settle into one timing.",
     ...teachingSource("ugaStrategy", "Singles"),
   },
@@ -740,7 +745,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: 'topic-singles-frontback',
     title: 'Opening up the front-to-back dimension in singles',
-    aliases: ['front back singles', 'long and short in singles', 'stretching opponent front back', 'pulling opponent front and rear'],
+    aliases: ['front back singles', 'long and short in singles', 'stretching opponent front back', 'pulling opponent front and rear', '單打前後調動', '單打長短球組合'],
     passage: "Combine length with a short placement. A clear to the back followed by a drop towards the net makes a singles opponent cover the front and rear courts.",
     ...teachingSource("englishBadminton", "Singles", "#Singles"),
   },
@@ -750,7 +755,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: DRILLS,
     title: 'Service practice drill (target zones)',
-    aliases: ['serve practice', 'service drill', 'target serving', 'serving practice drill', 'serving to zones'],
+    aliases: ['serve practice', 'service drill', 'target serving', 'serving practice drill', 'serving to zones', '發球落點練習', '發球目標區練習'],
     passage: "Mark one short and one deep target in the service box. Choose a target before serving and count your hits, then switch targets.",
     ...teachingSource("oakServiceTargets", "Common misconception and Equipment", "", "RallyNote designed this practice variation using the cited lesson’s skill objective."),
   },
@@ -758,7 +763,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: 'topic-netdrills',
     title: "Partner feed drill for net shots",
-    aliases: ['net feed drill', 'net practice drill', 'feeder at net', 'net shot practice pairs'],
+    aliases: ['net feed drill', 'net practice drill', 'feeder at net', 'net shot practice pairs', '網前餵球練習', '網前多球練習'],
     passage: "Ask a partner to feed shuttles close to the net. Meet each feed with a quiet racket and try to land it just beyond the tape. Swap roles.",
     ...teachingSource("oakNet", "Key learning points", "", "RallyNote designed this practice variation using the cited lesson’s skill objective."),
   },
@@ -766,7 +771,7 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: 'topic-partnermovement-drill',
     title: 'Partner movement drill for doubles positioning',
-    aliases: ['doubles movement drill', 'partner covering drill', 'doubles communication drill', 'doubles positioning practice'],
+    aliases: ['doubles movement drill', 'partner covering drill', 'doubles communication drill', 'doubles positioning practice', '雙打站位練習', '搭檔輪轉練習'],
     passage: "Move forward to cover the net while your partner takes the open rear court. Reset and switch roles. Watch how each move changes the space your partner covers.",
     ...teachingSource("oakDoubles", "Key learning points", "", "RallyNote designed this practice variation using the cited lesson’s skill objective."),
   },
@@ -774,11 +779,24 @@ const cardPassages: readonly TeachingCard[] = [
   {
     id: 'topic-rallypoints-drill',
     title: 'Rally points drill for shot selection',
-    aliases: ['rally task drill', 'scoring rally drill', 'point system drill', 'rally placement drill', 'shot placement scoring'],
+    aliases: ['rally task drill', 'scoring rally drill', 'point system drill', 'rally placement drill', 'shot placement scoring', '指定落點得分練習', '落點加分對打'],
     passage: "Pick a target corner before a practice rally. Score a bonus point for moving your opponent and finding that space. Change the target for the next rally.",
     ...teachingSource("oakShotSelection", "Key learning points", "", "RallyNote designed this practice variation using the cited lesson’s skill objective."),
   },
 
+  ...additionalTeachingCards.map(({ id, title, aliases, passage, source, section }) => ({
+    id, title, aliases, passage,
+    sourceAuthor: source.author,
+    sourceTitle: source.title,
+    sourceUrl: source.url,
+    sourceSection: section,
+    license: source.license,
+    attribution: sourceAttribution(source),
+    adaptationNote: (source.translated ? 'RallyNote translated and adapted the source text.' : 'RallyNote adapted the source text.') +
+      (source.license === CC_BYSA_40 ? ' This card is available under CC BY-SA 4.0.' : ''),
+    contentVersion: '1.0',
+    reviewDate: '2026-11-20',
+  })),
 ];
 
 type ReviewedCard = TeachingCard & CardGuidance & { licenseUrl: string };

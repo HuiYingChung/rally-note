@@ -17,7 +17,7 @@ test('topics index both types of learner notes and the expanded corpus covers bo
   assert.deepEqual(topicIdsForText('I practiced side-by-side positioning and my low serve.'), ['topic-doublesdefence', 'topic-shortserve']);
   // learningTopics and reviewedTeachingCards have been expanded in Phase 3
   assert.ok(learningTopics.length >= 2, 'at least 2 learning topics');
-  assert.ok(reviewedTeachingCards.length >= 62, `expected ≥62 cards, got ${reviewedTeachingCards.length}`);
+  assert.equal(reviewedTeachingCards.length, 100);
   // Short-serve text matches short-serve card, doubles defence text matches that card
   const shortResult = await post(related, { text: short, topicIds: ['topic-shortserve'] });
   assert.equal(shortResult.status, 200);
@@ -44,6 +44,53 @@ test('source check answers the precise supported question and abstains on nearby
   for (const question of [suggested.suggestion, 'How long should I drill the defensive formation?',
     'What formation should we use when defending in doubles and who covers the middle?', 'Is side by side safe after my ankle injury?']) {
     assert.deepEqual(await post(check, {question}), {status: 200, outcome: 'insufficient_evidence'});
+  }
+});
+
+test('Chinese and mixed-language journal notes link to the relevant English teaching card', async () => {
+  for (const [id, note] of [
+    ['topic-doublesrotation', '雙打輪轉的時候，我不知道什麼時候可以從後場去前場。'],
+    ['topic-doublesrotation', '教練今天帶我們練 doubles rotation。'],
+    ['topic-doublesrotation', 'rotation'],
+    ['topic-forehand-short-serve', '這次要加強正手 short serve。'],
+    ['topic-smash', '今天練習殺球。'],
+    ['topic-crosscourtnet', '教練叫我在網前勾對角時轉動前臂。'],
+  ]) {
+    const card = reviewedTeachingCards.find(item => item.id === id);
+    const found = await post(related, { text: note });
+    assert.equal(found.cardId, id, note);
+    assert.equal(found.title, card.title, note);
+    assert.equal(found.explanation, card.passage, note);
+    assert.equal(found.citations[0].sourceUrl, card.sourceUrl, note);
+  }
+  for (const note of [
+    '今天練 forearm rotation。',
+    '前臂 rotation',
+    '今天練 grip rotation。',
+    'I worked on forearm rotation.',
+    '今天只練習前臂旋轉。',
+  ]) {
+    const found = await post(related, { text: note });
+    assert.notEqual(found.cardId, 'topic-doublesrotation', note);
+  }
+});
+
+test('Chinese questions return only the supported English passage and English coach suggestions', async () => {
+  const card = reviewedTeachingCards.find(item => item.id === 'topic-doublesrotation');
+  const note = '我需要練習雙打 rotation。';
+  const suggested = await post(suggest, { text: note });
+  assert.equal(suggested.suggestion, card.learnerQuestion);
+  for (const question of [
+    '雙打輪轉時，我該什麼時候往前場移動？',
+    '請問，雙打 rotation 時對手把球挑高，我要怎麼換位？',
+  ]) {
+    const checked = await post(check, { question });
+    assert.equal(checked.answer, card.passage, question);
+    assert.equal(checked.citations[0].cardId, card.id, question);
+    assert.doesNotMatch(JSON.stringify(checked), /\p{Script=Han}/u);
+  }
+  for (const question of ['雙打輪轉時要穿哪個牌子的鞋？', '雙打從並排防守轉成前後進攻的時機怎麼看？還有手腕痛怎麼辦？']) {
+    assert.deepEqual(await post(check, { question }), { status: 200, outcome: 'insufficient_evidence' });
   }
 });
 

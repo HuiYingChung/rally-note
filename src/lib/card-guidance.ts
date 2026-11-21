@@ -1,3 +1,5 @@
+import { additionalTeachingCards } from './teaching-cards';
+
 // Category keys are stable across catalog and IndexedDB revisions.
 export const teachingCategories = {
   doubles: "Doubles positioning and partner coordination",
@@ -342,5 +344,6 @@ export const guidanceByCardId: Readonly<Record<string, CardGuidance>> = {
     learnerQuestion: "How can I score a practice rally to work on shot placement?",
     appliesWhen: "A player wants to practise moving an opponent and finding a chosen corner.",
   },
-
+  ...Object.fromEntries(additionalTeachingCards.map(({ id, category, learnerQuestion, appliesWhen }) =>
+    [id, { category, learnerQuestion, appliesWhen }])),
 };
