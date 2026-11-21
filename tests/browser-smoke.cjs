@@ -155,7 +155,8 @@ async function scenarios(p) {
     return selected?.split(',')[0] === chicagoDate && chicagoDate;
   });
   await p.click('View practice focus and questions');
-  await p.shows('Focus drawn from these notes');
+  await p.shows('From past lesson notes');
+  await p.wait(() => !!document.querySelector('section[aria-labelledby="past-lesson-notes"] a[href^="/notes/"]'));
   await p.shows(seeded);
   console.log('PASS calendar opens on the current Chicago date and the upcoming brief includes source notes and a coach question');
 
