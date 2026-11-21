@@ -56,6 +56,7 @@ function RecordsContent() {
     <main className="page-content">
       {cameFromCalendar && <Link href={origin} className="back-link">Back to Calendar</Link>}
       <h1 className="page-title">Lesson Records</h1>
+      <Link href={withReturn('/lessons/new', currentUrl)} className="btn-primary">Schedule a lesson</Link>
 
       <div className={styles.filters}>
         <div className="form-group">

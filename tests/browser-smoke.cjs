@@ -193,14 +193,19 @@ async function scenarios(p) {
   const scheduled = new Date(today + 'T12:00:00Z');
   scheduled.setUTCDate(scheduled.getUTCDate() + 14);
   const scheduledDate = scheduled.toISOString().slice(0, 10);
-  await p.go('/lessons/new');
+  const recordsUrl = '/records?date=' + scheduledDate + '&status=scheduled';
+  await p.go(recordsUrl);
+  await p.click('Schedule a lesson');
+  await p.shows('Back to Lesson Records');
+  await p.click('Cancel');
+  await p.wait(path => location.pathname + location.search === path, recordsUrl);
+  await p.click('Schedule a lesson');
   await p.field('#date', scheduledDate);
   await p.field('#time', '10:15');
   await p.field('#coach', 'Smoke coach');
   await p.field('#location', 'Smoke court');
   await p.click('Save plan');
-  await p.wait(() => location.pathname === '/calendar');
-  await p.go('/records?date=' + scheduledDate);
+  await p.wait(path => location.pathname + location.search === path, recordsUrl);
   await p.wait(() => {
     const record = [...document.querySelectorAll('li a')].find(link => link.innerText.includes('Smoke court'));
     if (!record) return false;
