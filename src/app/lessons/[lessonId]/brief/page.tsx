@@ -98,6 +98,10 @@ function Brief() {
     {available && target && <>
       <p className="meta">{formatDisplayDate(target.date)} · {formatDisplayTime(target.time)}</p>
       <p className="meta">{target.coach} · {target.location}</p>
+      {target.planNotes?.trim() && <section className="card">
+        <h2 className="section-title">Plan notes</h2>
+        <p className="whitespace-pre-wrap">{target.planNotes}</p>
+      </section>}
       <section className="card feature-card">
         <h2 className="section-title">Practice focus</h2>
         {!focus && !error && <p role="status">Preparing your practice focus…</p>}
