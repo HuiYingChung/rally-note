@@ -2,9 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { randomUUID, randomBytes } = require('node:crypto');
 const { clearCache, sharedResult } = require('../src/lib/resultCache');
-const { pcmClip } = require('./audio-fixtures.cjs');
 const summary = require('../src/app/api/notes/summarize/route');
-const voice = require('../src/app/api/voice/transcribe/route');
 
 function redisResults() {
   const values = new Map();
@@ -28,7 +26,6 @@ function live(t) {
   const nonce = randomUUID();
   const config = { APP_AI_MODE: 'live', APP_RATE_PROFILE: 'public', WATSONX_APIKEY: nonce,
     WATSONX_MODEL_ID: 'test-model', WATSONX_PROJECT_ID: 'test-project', WATSONX_URL: 'https://chat.test',
-    IBM_STT_APIKEY: nonce, IBM_STT_MODEL: '', IBM_STT_URL: 'https://speech.test',
     RATE_REDIS_REST_URL: 'https://store.test', RATE_REDIS_REST_TOKEN: 'fake-test-token' };
   const before = Object.fromEntries(Object.keys(config).map(k => [k, process.env[k]]));
   Object.assign(process.env, config);
@@ -41,7 +38,7 @@ function live(t) {
     }
   });
   const store = redisResults();
-  const calls = { chat: 0, speech: 0, reserved: 0, allowance: Infinity, fail: false, store };
+  const calls = { chat: 0, reserved: 0, allowance: Infinity, fail: false, store };
   t.mock.method(globalThis, 'fetch', async (url, init) => {
     const host = new URL(url).hostname;
     if (host === 'iam.cloud.ibm.com') return Response.json({ access_token: 'test-token', expires_in: 3600 });
@@ -53,10 +50,6 @@ function live(t) {
         return Response.json({ result: [1, 0] });
       }
       return Response.json({ result: await store.command(args) });
-    }
-    if (host === 'speech.test') {
-      calls.speech++;
-      return Response.json({ results: [{ alternatives: [{ transcript: 'I practiced clears.' }] }] });
     }
     assert.equal(host, 'chat.test');
     calls.chat++;
@@ -122,25 +115,6 @@ test('an explicit retry can recover from a failed inference; unscoped requests n
   for (let i = 0; i < 2; i++) assert.equal((await postSummary('', note)).status, 200);
   assert.equal(mock.chat, 4);
   assert.equal(mock.reserved, 4);
-});
-
-test('raw and multipart copies of one clip share one transcription, and summarizing it is one separate action', async t => {
-  const mock = live(t), learner = randomUUID();
-  const clip = pcmClip(1);
-  const data = new FormData();
-  data.append('audio', new Blob([clip], { type: 'audio/wav' }), 'lesson.wav');
-  const form = new Request('http://localhost/api/voice/transcribe', { method: 'POST', headers: headers(learner), body: data });
-  const raw = new Request('http://localhost/api/voice/transcribe', {
-    method: 'POST', headers: { ...headers(learner), 'content-type': 'audio/x-wav' }, body: clip,
-  });
-  const [first, again] = await Promise.all([voice.POST(form), voice.POST(raw)]);
-  assert.equal(first.status, 200);
-  assert.deepEqual(await again.json(), await first.json());
-  assert.equal(mock.speech, 1);
-  assert.equal(mock.chat, 0);
-  assert.equal((await postSummary(learner, 'I practiced clears.')).status, 200);
-  assert.equal(mock.reserved, 2);
-  assert.equal(mock.chat, 1);
 });
 
 test('two independent workers share one in-flight provider result; a failed owner is never auto-retried', async () => {

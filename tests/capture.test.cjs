@@ -8,7 +8,7 @@ const { newCaptureDraft, captureOriginal, canCapture, captureErrors, readSummary
 const twoDaysMs = 2 * 24 * 60 * 60 * 1000;
 const lesson = { id: 'first', date: toLocalDate(new Date(Date.now() - twoDaysMs)), time: '10:00', timezone: 'America/Chicago', status: 'completed', coach: 'Morgan', location: 'North' };
 
-test('lesson identity and canonical source text survive date selection, voice and summary review', () => {
+test('lesson identity and canonical source text survive date selection and summary review', () => {
   const draft = newCaptureDraft('capture-12345678', 'first', '/lessons/first');
   draft.originalText = 'My practice.\nMy coach said to move beside my partner.';
   draft.acceptedTranscript = 'My voice wording.';
@@ -20,7 +20,6 @@ test('lesson identity and canonical source text survive date selection, voice an
     assert.deepEqual(captureErrors(draft, invalid), ['Choose a lesson date and time.']);
   }
   assert.deepEqual(captureErrors({ ...draft, originalText: ' ', acceptedTranscript: '', step: 'summary' }, lesson), ['Add lesson notes before saving.']);
-  assert.deepEqual(captureErrors({ ...draft, acceptedTranscript: ' ', step: 'transcript' }, lesson), ['Enter a transcript before saving.']);
   assert.deepEqual(readSummary({ practiceTopics: ['One', 'Two'], coachReminders: [] }),
     { editedPracticeTopics: 'One\nTwo', editedCoachReminders: '' });
   assert.throws(() => readSummary({ practiceTopics: 'One', coachReminders: [] }));

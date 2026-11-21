@@ -298,7 +298,7 @@ export default function NewNotePage() {
       <div className={'form-group ' + styles.reviewFields}><label htmlFor="capture-reminders">Coach reminders</label>
         <textarea id="capture-reminders" rows={3} value={draft.editedCoachReminders} disabled={fieldsDisabled}
           onChange={e => change({ editedCoachReminders: e.target.value })} /></div>
-    </> : captureStep ? <div className="pilot-voice">
+    </> : captureStep ? <div className="pilot-tutor">
       <button type="button" className="btn-secondary" aria-describedby="capture-chat-hint"
         onClick={openChat} disabled={saving || !lessonsReady}>
         Chat with your AI tutor

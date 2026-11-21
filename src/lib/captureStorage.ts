@@ -8,7 +8,7 @@ export class CaptureLessonChanged extends Error {}
 
 export async function commitCapturedNote(draft: CaptureDraft, withSummary: boolean): Promise<string> {
   const originalText = captureOriginal(draft);
-  if (!originalText.trim() || (draft.step === 'transcript' && !draft.acceptedTranscript?.trim())) throw new Error('Enter lesson notes or record your voice.');
+  if (!originalText.trim()) throw new Error('Enter lesson notes before saving.');
   const db = await getDB();
   const tx = db.transaction(['lessons', 'lessonNotes', 'workingState'], 'readwrite');
   const lesson = draft.chosenLessonId ? await tx.objectStore('lessons').get(draft.chosenLessonId) : undefined;

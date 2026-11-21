@@ -43,10 +43,6 @@ export function clearCache() {
   pending.clear();
 }
 
-export function audioFingerprint(audio: Uint8Array): string {
-  return createHash('sha256').update(audio).digest('hex');
-}
-
 type RedisCommand = (args: Array<string | number>) => Promise<unknown>;
 const takeLock = "local saved = redis.call('GET', KEYS[1]); if saved then return saved end; redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[2]); return 'owner'";
 const finishLock = "if redis.call('GET', KEYS[1]) == ARGV[1] then redis.call('SET', KEYS[1], ARGV[2], 'PX', ARGV[3]); return 1 end; return 0";
@@ -116,9 +112,7 @@ export async function cachedLiveCall<T>(
   if (!learner) return action();
   let profile;
   try { profile = activeConfig().profile; } catch { throw new QuotaError(503); }
-  const provider = operation === 'transcribe'
-    ? [process.env.IBM_STT_URL, process.env.IBM_STT_MODEL]
-    : [process.env.WATSONX_URL, process.env.WATSONX_PROJECT_ID, process.env.WATSONX_MODEL_ID];
+  const provider = [process.env.WATSONX_URL, process.env.WATSONX_PROJECT_ID, process.env.WATSONX_MODEL_ID];
   const identity = JSON.stringify([profile, operation, provider, context]);
   const digest = createHash('sha256').update('result-v1\0' + learner + '\0' + identity).digest('hex');
   const key = 'rallynote:result:v1:' + digest;

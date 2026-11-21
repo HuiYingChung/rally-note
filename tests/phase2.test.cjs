@@ -2,54 +2,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { pcmClip } = require('./audio-fixtures.cjs');
-const { makeWebmWithDuration } = require('./opus-fixtures.cjs');
-const { MAX_AUDIO_SECONDS } = require('../src/lib/captureLimits');
-const voice = require('../src/app/api/voice/transcribe/route');
 
-function upload(bytes, mime, multipart) {
-  const filename = mime === 'audio/wav' ? 'note.wav' : 'note.webm';
-  const headers = { 'x-audio-duration': '10' };
-  if (multipart) {
-    const form = new FormData();
-    form.set('audio', new Blob([bytes], { type: mime }), filename);
-    form.set('duration', '10');
-    return new Request('http://localhost', { method: 'POST', headers, body: form });
-  }
-  headers['content-type'] = mime;
-  return new Request('http://localhost', { method: 'POST', headers, body: bytes });
-}
-
-for (const multipart of [false, true]) {
-  const kind = multipart ? 'multipart' : 'raw';
-  test(kind + ' clip with real PCM samples just below and at one minute is accepted', async () => {
-    assert.equal(MAX_AUDIO_SECONDS, 60);
-    for (const seconds of [60 - 1 / 8000, 60]) {
-      const response = await voice.POST(upload(pcmClip(seconds), 'audio/wav', multipart));
-      assert.equal(response.status, 200);
-      assert.equal((await response.json()).fixture, true);
-    }
-  });
-
-  test(kind + ' invalid or overlong clips reach neither the quota store nor IBM', async t => {
-    t.mock.method(globalThis, 'fetch', () => { throw new Error('Unexpected network call'); });
-    const saved = process.env.APP_AI_MODE;
-    process.env.APP_AI_MODE = 'live';
-    t.after(() => { process.env.APP_AI_MODE = saved; });
-    for (const [bytes, mime, code] of [
-      [pcmClip(60 + 1 / 8000), 'audio/wav', 'AUDIO_TOO_LONG'],
-      [makeWebmWithDuration(61, { declaredSeconds: 59 }), 'audio/webm', 'AUDIO_TOO_LONG'],
-      [pcmClip(2).slice(0, 45), 'audio/wav', 'INVALID_INPUT'],
-    ]) {
-      const response = await voice.POST(upload(bytes, mime, multipart));
-      assert.equal(response.status, 400);
-      assert.equal((await response.json()).error.code, code);
-    }
-    assert.equal(fetch.mock.callCount(), 0);
-  });
-}
-
-test('all six features work in fixture mode without contacting any remote service', async t => {
+test('all five text features work in fixture mode without contacting any remote service', async t => {
   t.mock.method(globalThis, 'fetch', () => { throw new Error('Unexpected network call'); });
   for (const [route, payload] of [
     ['notes/summarize', { text: 'I worked on doubles defence.' }],
@@ -61,7 +15,6 @@ test('all six features work in fixture mode without contacting any remote servic
     const request = new Request('http://localhost', { method: 'POST', body: JSON.stringify(payload) });
     assert.equal((await require('../src/app/api/' + route + '/route').POST(request)).status, 200, route);
   }
-  assert.equal((await voice.POST(upload(pcmClip(1), 'audio/wav', true))).status, 200);
   assert.equal(fetch.mock.callCount(), 0);
 });
 

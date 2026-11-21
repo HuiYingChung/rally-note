@@ -74,7 +74,7 @@
 }
 
 .pilot-capture textarea::placeholder { color: var(--court); opacity: 1; }
-.pilot-voice {
+.pilot-tutor {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -82,8 +82,8 @@
   margin: 1rem 0 1.5rem;
 }
 
-.pilot-voice .btn-secondary { width: auto; }
-.pilot-voice p { flex: 1 1 9rem; font-size: .9375rem; line-height: 1.4; }
+.pilot-tutor .btn-secondary { width: auto; }
+.pilot-tutor p { flex: 1 1 9rem; font-size: .9375rem; line-height: 1.4; }
 .pilot-actions, .pilot-detail-actions { display: grid; gap: .5rem; }
 
 /* Note detail */

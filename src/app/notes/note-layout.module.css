@@ -33,14 +33,5 @@
 .reference a { color: inherit; text-decoration: underline; text-underline-offset: .2em; }
 .reference a:focus-visible { outline: 3px solid var(--court); outline-offset: 2px; }
 .topicNote { display: grid; gap: .5rem; }
-.recordingTimer {
-  margin: 1.25rem 0;
-  padding: 1rem 1.15rem;
-  color: var(--paper);
-  background: var(--court);
-  font-size: 1.25rem;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
 .reviewFields { margin-top: 1.25rem; }
 .reviewFields > label { font-size: 1.25rem; line-height: 1.25; }

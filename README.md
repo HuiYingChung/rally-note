@@ -11,7 +11,7 @@ Open [RallyNote locally](http://localhost:3000/calendar). The journal stores its
 
 Phase 2 defaults to `APP_AI_MODE=fixture`. Fixture actions make zero IBM requests.
 
-Learners can type directly into the lesson note field or choose **Chat with your AI tutor** for an optional text conversation. The tutor asks up to three follow-up questions and can turn the learner's answers into an editable draft. In fixture mode, replies use the learner's input and make zero IBM calls. Learners can still read and edit existing notes that contain voice transcripts.
+Learners can type directly into the lesson note field or choose **Chat with your AI tutor** for an optional text conversation. The tutor asks up to three follow-up questions and can turn the learner's answers into an editable draft. In fixture mode, replies use the learner's input and make zero IBM calls. Learners can still read and edit existing notes that contain legacy voice transcripts.
 
 ## Local live checks
 
@@ -39,7 +39,7 @@ For the optional browser check, run a local server in fixture mode. In a second 
 
 The browser smoke test covers the full **Chat with your AI tutor** flow: greeting, open/cancel preserving draft, early Finish with unsent composer text, all three follow-up rounds with the final learner answer included, reflect failure recovery, and draft persistence across a simulated refresh.
 
-To check the underlying PCM audio library independently (not the removed voice UI), run `node tests/browser-recording.cjs`. It starts its own loopback test server and isolated Chromium profile. To check manual saving at the limit, start a local live server with `RATE_LOCAL_PER_MINUTE=0`, then run `node tests/browser-smoke.cjs http://127.0.0.1:3000 --quota`.
+To check manual saving at the limit, start a local live server with `RATE_LOCAL_PER_MINUTE=0`, then run `node tests/browser-smoke.cjs http://127.0.0.1:3000 --quota`.
 
 ## Bob execution records
 

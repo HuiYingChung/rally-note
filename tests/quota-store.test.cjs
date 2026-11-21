@@ -196,27 +196,22 @@ test('fixture, disabled and invalid configurations do not access the store; miss
 });
 
 for (const profile of ['local', 'public']) {
-  test(`${profile} budget counts real summary and STT route dispatches in one bucket`, async t => {
+  test(`${profile} summary and tutor routes share the same minute and day budgets`, async t => {
     await localDev(t);
-    const calls = { iam: 0, summary: 0, speech: 0 };
+    const calls = { iam: 0, model: 0 };
+    const tutorReply = 'What did you notice about your footwork?';
     const provider = async (url, init) => {
       const endpoint = new URL(url);
       if (endpoint.hostname === 'iam.cloud.ibm.com') {
         calls.iam++;
         return Response.json({access_token: 'mock-token', expires_in: 3600});
       }
-      if (endpoint.hostname === 'chat.test') {
-        assert.equal(endpoint.pathname, '/ml/v1/text/chat');
-        calls.summary++;
-        const note = JSON.parse(init.body).messages.at(-1).content;
-        return Response.json({choices: [{message: {
-          content: JSON.stringify({practiceTopics: [note], coachReminders: []}),
-        }}]});
-      }
-      assert.equal(endpoint.hostname, 'speech.test');
-      assert.equal(endpoint.pathname, '/v1/recognize');
-      calls.speech++;
-      return Response.json({results: [{ alternatives: [{ transcript: 'Mock transcript.' }] }]});
+      assert.equal(endpoint.hostname, 'chat.test');
+      assert.equal(endpoint.pathname, '/ml/v1/text/chat');
+      calls.model++;
+      const note = JSON.parse(init.body).messages.at(-1).content;
+      const content = note.startsWith('Tutor drill ') ? tutorReply : JSON.stringify({practiceTopics: [note], coachReminders: []});
+      return Response.json({choices: [{message: {content}}]});
     };
     const remote = redisService(t, provider);
     const start = remote.now;
@@ -224,52 +219,61 @@ for (const profile of ['local', 'public']) {
     settings(t, {
       WATSONX_APIKEY: 'dummy-chat-' + profile, WATSONX_MODEL_ID: 'dummy-model',
       WATSONX_PROJECT_ID: 'dummy-project', WATSONX_URL: 'https://chat.test',
-      IBM_STT_APIKEY: 'dummy-speech-' + profile, IBM_STT_URL: 'https://speech.test',
       VERCEL_ENV: profile === 'public' ? 'preview' : undefined,
     });
 
     const summary = require('../src/app/api/notes/summarize/route');
-    const speech = require('../src/app/api/voice/transcribe/route');
-    const { encodePcmWav } = require('../src/lib/pcmWav');
+    const reflect = require('../src/app/api/notes/reflect/route');
     let ordinal = 0;
-    async function action(expected, expectedWait) {
+    async function submitNext(expected, expectedWait) {
       ordinal++;
-      // Direct simulated browser requests intentionally have no shared private cache.
-      const route = ordinal % 2 ? summary : speech;
-      const voice = route === speech;
-      const response = await route.POST(new Request('http://localhost/api/' + (voice ? 'voice/transcribe' : 'notes/summarize'), {
+      const isTutor = ordinal % 2 === 0;
+      const note = (isTutor ? 'Tutor drill ' : 'Summary drill ') + ordinal + '.';
+      const payload = isTutor ? { history: [{ role: 'learner', content: note }], roundCount: 0 } : { text: note };
+      const route = isTutor ? reflect : summary;
+      const operation = isTutor ? 'reflect' : 'summarize';
+      const before = calls.model;
+      const response = await route.POST(new Request('http://localhost/api/notes/' + operation, {
         method: 'POST',
-        headers: { 'content-type': voice ? 'audio/wav' : 'application/json' },
-        body: voice ? encodePcmWav(new Int16Array([ordinal, 0, 50]), 16000)
-          : JSON.stringify({text: 'Practice footwork drill ' + ordinal + '.'}),
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(payload),
       }));
       const body = await response.json();
       assert.equal(response.status, expected, JSON.stringify(body));
+      assert.equal(calls.model - before, expected === 200 ? 1 : 0, operation + ' model dispatches');
+      if (expected === 200) {
+        assert.deepEqual(body, isTutor ? {reply: tutorReply} : {practiceTopics: [note], coachReminders: []});
+      }
       if (expectedWait !== undefined) {
         assert.equal(body.error.code, 'RATE_LIMITED');
         assert.equal(response.headers.get('Retry-After'), String(expectedWait));
       }
     }
 
+    async function expectBothLimited(wait) {
+      await submitNext(429, wait);
+      await submitNext(429, wait);
+    }
+
     const perMinute = profile === 'public' ? 5 : 20;
     const perDay = profile === 'public' ? 30 : 120;
-    for (let i = 0; i < perMinute; i++) await action(200);
-    await action(429, 60);
-    assert.equal(calls.summary + calls.speech, perMinute);
+    for (let i = 0; i < perMinute; i++) await submitNext(200);
+    await expectBothLimited(60);
+    assert.equal(calls.model, perMinute);
     for (let i = 0; i < perDay - perMinute; i++) {
       remote.now += minute;
-      await action(200);
+      await submitNext(200);
     }
-    await action(429, Math.ceil((start + day - remote.now) / 1000));
-    assert.equal(calls.summary + calls.speech, perDay);
-    assert.ok(calls.summary && calls.speech && calls.iam);
+    await expectBothLimited(Math.ceil((start + day - remote.now) / 1000));
+    assert.equal(calls.model, perDay);
+    assert.ok(calls.iam);
     remote.now = start + day;
-    await action(200);
-    assert.equal(calls.summary + calls.speech, perDay + 1);
+    await submitNext(200);
+    assert.equal(calls.model, perDay + 1);
 
     if (profile === 'public') remote.available = false;
     else process.env.RATE_LOCAL_STORE_DIR = activeConfig().storeFile; // file where a directory is needed
-    await action(503);
-    assert.equal(calls.summary + calls.speech, perDay + 1);
+    await submitNext(503);
+    assert.equal(calls.model, perDay + 1);
   });
 }
