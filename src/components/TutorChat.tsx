@@ -28,7 +28,7 @@ export default function TutorChat({
   const [pending, setPending] = useState<Operation | null>(null);
   const [error, setError] = useState('');
   const request = useRef<AbortController | null>(null);
-  const messagesEnd = useRef<HTMLDivElement>(null);
+  const conversation = useRef<HTMLDivElement>(null);
   const showOpeningDots = !history.length && !reducedMotion && !startedWithComposer.current;
   const hasShare = history.some(message => message.role === 'learner');
   const lastWasLearner = history.at(-1)?.role === 'learner';
@@ -54,7 +54,9 @@ export default function TutorChat({
   }, []);
 
   useEffect(() => {
-    messagesEnd.current?.scrollIntoView({ behavior: reducedMotion ? 'instant' : 'smooth' });
+    conversation.current?.lastElementChild?.scrollIntoView({
+      block: 'nearest', behavior: reducedMotion ? 'instant' : 'smooth',
+    });
   }, [history, pending, showOpeningDots, reducedMotion]);
 
   async function submit(operation: Operation, turns: ChatMessage[]) {
@@ -136,9 +138,8 @@ export default function TutorChat({
   const canRetry = lastWasLearner && !atLimit && !pending && !disabled;
 
   return (
-    <section aria-label="Chat with your AI tutor" style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-      <div role="log" aria-live="polite" aria-atomic="false" aria-label="Tutor conversation"
-        style={{ display: 'flex', flexDirection: 'column', gap: '.75rem', minHeight: '6rem' }}>
+    <section className="tutor-chat" aria-label="Chat with your AI tutor">
+      <div ref={conversation} className="tutor-conversation" role="log" aria-live="polite" aria-atomic="false" aria-label="Tutor conversation">
         {!showOpeningDots && messages.map((msg, i) => (
           <div key={i} className={msg.role === 'tutor' ? 'tutor-bubble' : 'learner-bubble'}>{msg.content}</div>
         ))}
@@ -149,7 +150,6 @@ export default function TutorChat({
               <span aria-hidden="true" className="tutor-dots"><span /><span /><span /></span>}
           </div>
         )}
-        <div ref={messagesEnd} />
       </div>
 
       {error && <p className="field-error" role="alert">{error}</p>}

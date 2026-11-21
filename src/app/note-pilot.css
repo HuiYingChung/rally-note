@@ -102,6 +102,12 @@
 .pilot-detail-actions { grid-template-columns: repeat(auto-fit, minmax(min(8rem, 100%), 1fr)); margin-top: 1.1rem; }
 
 /* Tutor Chat */
+.tutor-chat, .tutor-conversation {
+  display: flex;
+  flex-direction: column;
+}
+.tutor-chat { margin-block-start: 1.25rem; gap: 1rem; }
+.tutor-conversation { gap: .75rem; }
 .tutor-bubble, .learner-bubble {
   max-width: 86%;
   padding: .6rem .9rem;
