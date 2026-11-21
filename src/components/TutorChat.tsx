@@ -27,7 +27,7 @@ export default function TutorChat({
 }: TutorChatProps) {
   const startedWithComposer = useRef(!!composer);
   const [pending, setPending] = useState<Operation | null>(null);
-  const [error, setError] = useState<{ message: string; operation: Operation } | null>(null);
+  const [error, setError] = useState<{ message: string; replyFailed: boolean } | null>(null);
   const request = useRef<{ controller: AbortController; operation: Operation } | null>(null);
   const conversation = useRef<HTMLDivElement>(null);
   const showOpeningDots = !history.length && !reducedMotion && !startedWithComposer.current;
@@ -36,6 +36,7 @@ export default function TutorChat({
   const atLimit = roundCount >= MAX_REFLECTION_ROUNDS;
   const busyDraft = pending === 'draft' || pending === 'answers';
   const canFinish = hasShare && !busyDraft && !disabled;
+  const replyFailed = error?.replyFailed ?? false;
 
   // Keep the greeting first even when the learner sends before the animation ends.
   const messages = history[0]?.content === REFLECTION_GREETING && history[0].role === 'tutor'
@@ -67,7 +68,7 @@ export default function TutorChat({
     const controller = new AbortController();
     request.current = { controller, operation };
     setPending(operation);
-    setError(null);
+    if (!replyFailed) setError(null);
     const timer = window.setTimeout(() => controller.abort(), 30_000);
     const drafting = operation !== 'reply';
     async function applyResult() {
@@ -94,6 +95,7 @@ export default function TutorChat({
       } else {
         // A reply only updates the conversation; the learner can keep typing in the meantime.
         onChange({ chatHistory: [...turns, { role: 'tutor', content: text }], chatRoundCount: roundCount + 1 });
+        setError(null);
       }
     }
     try {
@@ -104,7 +106,7 @@ export default function TutorChat({
       const message = controller.signal.aborted
         ? (drafting ? 'Note creation timed out.' : 'Your tutor did not reply in time.')
         : (cause instanceof Error ? cause.message : 'The service is unavailable.');
-      setError({ message, operation });
+      setError({ message, replyFailed: operation === 'reply' || replyFailed });
     } finally {
       window.clearTimeout(timer);
       if (request.current?.controller === controller) {
@@ -157,7 +159,7 @@ export default function TutorChat({
         )}
       </div>
 
-      {error && <p className="field-error" role="alert">{error.message}</p>}
+      {error && !pending && <p className="field-error" role="alert">{error.message}</p>}
 
       {!hasShare && existingText.trim() && (
         <div style={{ fontSize: '.9375rem' }}>
@@ -172,7 +174,7 @@ export default function TutorChat({
         </div>
       )}
 
-      <div className="form-group" style={{ margin: 0 }}>
+      {!replyFailed && <div className="form-group" style={{ margin: 0 }}>
         <label htmlFor="tutor-composer" className="sr-only">Your message</label>
         <textarea id="tutor-composer" rows={3} value={composer} disabled={disabled || busyDraft}
           onChange={e => onChange({ chatComposer: e.target.value })}
@@ -184,24 +186,25 @@ export default function TutorChat({
           }}
           placeholder={atLimit ? 'Type your final answer…' : 'Type your answer… (Enter to send)'}
           aria-label="Your message to the AI tutor" />
-      </div>
+      </div>}
 
       <div style={{ display: 'grid', gap: '.5rem' }}>
-        <button type="button" className="btn-secondary" onClick={send}
+        {!replyFailed && <button type="button" className="btn-secondary" onClick={send}
           disabled={disabled || !!pending || !composer.trim() || lastWasLearner}>
           Send
-        </button>
-        {canRetry && <button type="button" className="btn-secondary"
-          onClick={() => { if (!request.current) void submit('reply', messages); }}>
-          {error?.operation === 'reply' ? 'Try again' : 'Get tutor reply'}
         </button>}
-        {hasShare && <button type="button" className="btn-primary" onClick={finish} disabled={!canFinish}>
+        {(replyFailed || canRetry) && <button type="button" className={replyFailed ? 'btn-primary' : 'btn-secondary'} disabled={!canRetry}
+          onClick={() => { if (!request.current) void submit('reply', messages); }}>
+          {replyFailed ? 'Try again' : 'Get tutor reply'}
+        </button>}
+        {hasShare && !replyFailed && <button type="button" className="btn-primary" onClick={finish} disabled={!canFinish}>
           {busyDraft ? 'Creating note…' : 'Finish & create note'}
         </button>}
-        {error && canFinish && <button type="button" className="btn-secondary" onClick={() => void submit('answers', turnsForNote())}>
+        {error && hasShare && <button type="button" className="btn-secondary" disabled={!canFinish || !!pending}
+          onClick={() => void submit('answers', turnsForNote())}>
           Use my answers as a note
         </button>}
-        <button type="button" className="btn-secondary" onClick={cancel} disabled={disabled}>Cancel chat</button>
+        {!replyFailed && <button type="button" className="btn-secondary" onClick={cancel} disabled={disabled}>Cancel chat</button>}
       </div>
     </section>
   );
