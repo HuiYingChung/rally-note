@@ -1,2 +1,2 @@
-.filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr)); column-gap: .75rem; }
+.filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr)); column-gap: .75rem; margin-top: 1rem; }
 .historyLinks { display: grid; justify-items: start; gap: .4rem; margin-bottom: 1.25rem; }

@@ -193,14 +193,19 @@ async function scenarios(p) {
   const scheduled = new Date(today + 'T12:00:00Z');
   scheduled.setUTCDate(scheduled.getUTCDate() + 14);
   const scheduledDate = scheduled.toISOString().slice(0, 10);
-  await p.go('/lessons/new');
+  const recordsUrl = '/records?date=' + scheduledDate + '&status=scheduled';
+  await p.go(recordsUrl);
+  await p.click('Schedule a lesson');
+  await p.shows('Back to Lesson Records');
+  await p.click('Cancel');
+  await p.wait(path => location.pathname + location.search === path, recordsUrl);
+  await p.click('Schedule a lesson');
   await p.field('#date', scheduledDate);
   await p.field('#time', '10:15');
   await p.field('#coach', 'Smoke coach');
   await p.field('#location', 'Smoke court');
   await p.click('Save plan');
-  await p.wait(() => location.pathname === '/calendar');
-  await p.go('/records?date=' + scheduledDate);
+  await p.wait(path => location.pathname + location.search === path, recordsUrl);
   await p.wait(() => {
     const record = [...document.querySelectorAll('li a')].find(link => link.innerText.includes('Smoke court'));
     if (!record) return false;
@@ -274,6 +279,26 @@ async function scenarios(p) {
   await p.go(source);
   await p.shows(wording);
   console.log('PASS cancellation archives resolved wording; deleting the archive preserves the event and original note');
+
+  const pastDate = '2020-01-15';
+  const completedRecords = '/records?date=' + pastDate + '&status=completed';
+  await p.go(completedRecords);
+  await p.click('Log a past lesson');
+  await p.wait(day => document.querySelector('#date')?.value === day, pastDate);
+  await p.field('#date', scheduledDate);
+  await p.field('#time', '09:30');
+  await p.field('#coach', 'Past lesson coach');
+  await p.field('#location', 'Past lesson court');
+  await p.click('Save lesson');
+  await p.shows('Choose a lesson date and time that has already passed.');
+  await p.field('#date', pastDate);
+  await p.click('Save lesson');
+  await p.shows('Completed');
+  await p.shows('Add lesson note');
+  await p.click('Back to Lesson Records');
+  await p.wait(path => location.pathname + location.search === path, completedRecords);
+  await p.shows('Past lesson court');
+  console.log('PASS Records rejects a future backfill and opens a completed lesson ready for notes');
 }
 
 async function chatTutor(p) {

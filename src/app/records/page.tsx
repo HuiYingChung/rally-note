@@ -39,6 +39,7 @@ function RecordsContent() {
     return '/records' + (q.size ? '?' + q.toString() : '');
   }
   const currentUrl = recordsUrl(dateFilter, statusFilter);
+  const pastLessonUrl = '/lessons/new?mode=past' + (dateFilter.length === 10 ? '&date=' + dateFilter : '');
   useEffect(() => {
     let active = true;
     Promise.all([getAllLessons(), getAllNotes()]).then(([l,n]) => {
@@ -56,6 +57,10 @@ function RecordsContent() {
     <main className="page-content">
       {cameFromCalendar && <Link href={origin} className="back-link">Back to Calendar</Link>}
       <h1 className="page-title">Lesson Records</h1>
+      <div className="action-stack">
+        <Link href={withReturn('/lessons/new', currentUrl)} className="btn-primary">Schedule a lesson</Link>
+        <Link href={withReturn(pastLessonUrl, currentUrl)} className="btn-secondary">Log a past lesson</Link>
+      </div>
 
       <div className={styles.filters}>
         <div className="form-group">
