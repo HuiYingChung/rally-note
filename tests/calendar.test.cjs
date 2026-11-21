@@ -43,9 +43,21 @@ test('Records intersects exact date/month with effective status and scales outsi
   assert.deepEqual(filterRecords(all,a.date,'scheduled',at).map(l=>l.id),['evening']);
   assert.deepEqual(filterRecords(all,'2026-11','completed',at).map(l=>l.id),['morning']);
   assert.deepEqual(filterRecords(all,'','',at).map(l=>l.id),['later','evening','morning']);
-  assert.ok(recordDateOptions(all,'2026-11-20').some(o=>o.value==='2027-02'));
-  assert.ok(recordDateOptions(all,'2026-11-20').some(o=>o.value==='2026-11-20'));
   assert.equal(validDateFilter('2026-02-31'),'');
+});
+
+test('Records date choices come from stored lessons and keep valid date filters from links', () => {
+  const lessons = [
+    make('morning', {date: '2028-12-31'}),
+    make('evening', {date: '2028-12-31', time: '18:00'}),
+    make('next-year', {date: '2029-01-02'}),
+  ];
+  const options = recordDateOptions(lessons, '');
+  assert.deepEqual(options.map(option => option.value), ['2028-12', '2028-12-31', '2029-01', '2029-01-02']);
+  assert.equal(options[0].label, 'December 2028');
+  assert.deepEqual(recordDateOptions([], ''), []);
+  assert.deepEqual(recordDateOptions([], '2029-02').map(option => option.value), ['2029-02']);
+  assert.deepEqual(recordDateOptions([], '2029-02-01').map(option => option.value), ['2029-02-01']);
 });
 
 test('local forms preserve calendar month and Records status through nested internal returns', () => {

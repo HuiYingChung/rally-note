@@ -50,6 +50,8 @@ function question(id, sourceNoteId) {
 }
 
 test('direct first entry initializes the shared sample journal, independent of Calendar', async t => {
+  // March 13 at 11:30 p.m. in Chicago, the night before the spring clock change.
+  const clock = t.mock.method(Date, 'now', () => Date.parse('2027-03-14T05:30:00Z'));
   const { state } = setup(t);
   await Promise.all([seedIfNeeded(), seedIfNeeded()]);
   assert.ok(state.appMeta.has(marker));
@@ -57,7 +59,10 @@ test('direct first entry initializes the shared sample journal, independent of C
   assert.equal(state.lessonNotes.size, 3);
   assert.equal(state.coachQuestions.size, 2);
   assert.equal(state.noteQuestionLinks.size, 2);
-  assert.deepEqual([...state.lessons.values()].filter(l => l.date === '2026-11-17').map(l => l.time).sort(), ['10:00', '18:00']);
+  assert.deepEqual([...state.lessons.values()].map(l => l.date + ' ' + l.time).sort(), [
+    '2027-02-22 10:00', '2027-03-01 10:00', '2027-03-08 10:00',
+    '2027-03-12 10:00', '2027-03-12 18:00', '2027-03-15 10:00',
+  ]);
   for (const n of state.lessonNotes.values()) assert.ok(state.lessons.has(n.lessonId));
   for (const link of state.noteQuestionLinks.values()) {
     assert.ok(state.lessonNotes.has(link.noteId));
@@ -69,6 +74,7 @@ test('direct first entry initializes the shared sample journal, independent of C
   state.lessonNotes.delete('note-nov13-lift');
   state.coachQuestions.get('q-doubles-space').wording = 'My revised question';
   const saved = structuredClone(state);
+  clock.mock.mockImplementation(() => Date.parse('2027-04-01T18:00:00Z'));
   await seedIfNeeded();
   assert.deepEqual(state, saved);
 });
@@ -79,6 +85,7 @@ for (const legacyFlag of [true, false]) {
     const { state } = setup(t, { lessons: [changedLesson] }, legacyFlag);
     await seedIfNeeded();
     assert.deepEqual(state.lessons.get(changedLesson.id), changedLesson);
+    assert.equal(state.lessons.get('lesson-nov13-2026').date, '2026-11-13');
     assert.equal(state.lessonNotes.size, 0);
     assert.equal(state.coachQuestions.size, 0);
     assert.equal(state.noteQuestionLinks.size, 0);
