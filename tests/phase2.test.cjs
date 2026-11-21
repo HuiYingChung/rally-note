@@ -28,14 +28,15 @@ test('returning to a failed page waits for explicit retry; changed input can run
   t.after(() => { if (previous) Object.defineProperty(globalThis, 'sessionStorage', previous); else delete globalThis.sessionStorage; });
   let blocked = true;
   const network = t.mock.method(globalThis, 'fetch', async () => blocked
-    ? Response.json({ error: { message: 'The request limit has been reached.' } }, { status: 429 })
+    ? Response.json({ error: { message: 'RallyNote’s AI is busy. Please try again in about 1 minute.' } },
+      { status: 429, headers: { 'Retry-After': '60' } })
     : Response.json({ focus: 'Practise the short serve.' }));
   const input = { text: 'Private practice note.' };
-  await assert.rejects(requestPageAi('/api/lessons/brief', input, signal), /limit/);
+  await assert.rejects(requestPageAi('/api/lessons/brief', input, signal), /try again in about 1 minute/);
   assert.ok(![...saved.keys()].join().includes(input.text));
   delete require.cache[require.resolve('../src/lib/page-ai-request')];
   const reopened = require('../src/lib/page-ai-request').requestPageAi;
-  await assert.rejects(reopened('/api/lessons/brief', input, signal), /limit/);
+  await assert.rejects(reopened('/api/lessons/brief', input, signal), /busy the last time you tried/);
   assert.equal(network.mock.callCount(), 1);
   blocked = false;
   assert.equal((await reopened('/api/lessons/brief', { text: 'Changed note.' }, signal)).focus, 'Practise the short serve.');

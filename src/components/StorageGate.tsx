@@ -23,6 +23,6 @@ export default function StorageGate({ children }: { children: ReactNode }) {
     {status === 'error' ? <>
       <p role="alert">RallyNote could not open your local journal. Check that browser storage is available, then try again.</p>
       <button className="btn-secondary" onClick={() => { setStatus('loading'); setAttempt(n => n + 1); }}>Try again</button>
-    </> : <p role="status">{blocked ? 'Close other RallyNote tabs to finish updating your journal.' : 'Opening your journal…'}</p>}
+    </> : <p role="status" className={blocked ? 'error-text' : undefined}>{blocked ? 'Close other RallyNote tabs to finish updating your journal.' : 'Opening your journal…'}</p>}
   </main>;
 }

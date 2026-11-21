@@ -89,6 +89,7 @@ textarea { border-radius: 0; line-height: 1.5; resize: vertical; }
 input:is([type=text], [type=date], [type=time]), select { border-radius: 0; }
 input:is([type=checkbox], [type=radio]) { accent-color: var(--court); }
 ::placeholder { color: var(--court); opacity: 1; }
+.field-error, .error-text, p[role="alert"] { color: #757575; }
 .field-error { font-size: 1rem; font-weight: 600; margin: .35rem 0; }
 
 button { font: inherit; border-radius: 50px; }

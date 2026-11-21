@@ -127,9 +127,25 @@ async function publicQuota(config: RateLimitConfig, reserve: boolean): Promise<Q
   throw new Error('Unconfirmed quota.');
 }
 
+function quotaMessage(status: 429 | 503, seconds?: number): string {
+  if (status === 503) return 'RallyNote can’t connect to its AI features right now. Please try again later.';
+  if (seconds === undefined) return 'RallyNote isn’t accepting new AI requests right now.';
+  const totalMinutes = Math.ceil(seconds / 60);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  const parts: string[] = [];
+  if (seconds < 60) {
+    parts.push(seconds === 1 ? '1 second' : `${seconds} seconds`);
+  } else {
+    if (hours) parts.push(hours === 1 ? '1 hour' : `${hours} hours`);
+    if (minutes) parts.push(minutes === 1 ? '1 minute' : `${minutes} minutes`);
+  }
+  return `RallyNote’s AI is busy. Please try again in about ${parts.join(' and ')}.`;
+}
+
 export class QuotaError extends Error {
   constructor(readonly status: 429 | 503, readonly retryAfterSeconds?: number) {
-    super(status === 429 ? 'The request limit has been reached.' : 'The quota store is unavailable.');
+    super(quotaMessage(status, retryAfterSeconds));
   }
 }
 

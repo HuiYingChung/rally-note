@@ -219,7 +219,7 @@ function QuestionForm({ sourceId, from, fromConcept, checkingView, formUrl, sour
         </div>
       </div>
       {suggestionError && <div role="status">
-        <p>Question suggestion unavailable. {suggestionError} You can still write and save your question.</p>
+        <p className="error-text">Question suggestion unavailable. {suggestionError} You can still write and save your question.</p>
         <button type="button" className="btn-link" disabled={!!pending} onClick={() => { retryRequested.current = true; setSuggestionRetry(n => n + 1); }}>Retry suggestion</button>
       </div>}
       {contextual && <div className="form-group">
