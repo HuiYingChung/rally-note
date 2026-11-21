@@ -145,6 +145,7 @@ test('unfinished tutor chats resume per lesson; finishing closes chat for the wh
   page.render(); await tick();
   // Chat button is visible on the capture step.
   const chatButtonLabel = 'Chat with your AI tutor (optional)';
+  const resumeButtonLabel = 'Resume chat (optional)';
   const chatButton = page.render().find(n => n.type === 'button' && page.string(n) === chatButtonLabel);
   assert.ok(chatButton, 'Chat with your AI tutor button present');
   // No TutorChat component rendered yet.
@@ -165,7 +166,7 @@ test('unfinished tutor chats resume per lesson; finishing closes chat for the wh
   chat.props.onCancel();
   assert.ok(!page.render().find(n => n.type === page.TutorChat), 'TutorChat closed after cancel');
   assert.equal(page.data.current.originalText, 'I worked on my serve today.', 'draft text preserved after cancel');
-  await page.button(chatButtonLabel);
+  await page.button(resumeButtonLabel);
   const resumed = page.render().find(n => n.type === page.TutorChat);
   assert.deepEqual(resumed.props.history, history);
   assert.equal(resumed.props.roundCount, 1);
@@ -181,7 +182,7 @@ test('unfinished tutor chats resume per lesson; finishing closes chat for the wh
   assert.equal(otherSession.props.roundCount, 0);
   otherSession.props.onCancel();
   chooseTime('first');
-  await page.button(chatButtonLabel);
+  await page.button(resumeButtonLabel);
   const originalSession = page.render().find(n => n.type === page.TutorChat);
   assert.deepEqual(originalSession.props.history, history);
   assert.equal(originalSession.props.roundCount, 1);
@@ -189,7 +190,7 @@ test('unfinished tutor chats resume per lesson; finishing closes chat for the wh
 
   const generated = 'My low serves landed wide. Next lesson I want to practise aiming closer to the line.';
   originalSession.props.onFinish(generated, history, 1);
-  const hasChatEntry = editor => editor.render().some(n => n.type === 'button' && editor.string(n) === chatButtonLabel);
+  const hasChatEntry = editor => editor.render().some(n => n.type === 'button' && [chatButtonLabel, resumeButtonLabel].includes(editor.string(n)));
   assert.equal(page.data.current.originalText, generated);
   assert.equal(page.data.current.chatFinished, true);
   assert.equal(hasChatEntry(page), false);

@@ -6,7 +6,7 @@ import { cachedLiveCall } from '@/lib/resultCache';
 import { getWatsonxConfig, watsonxChat, WatsonxError } from '@/lib/watsonx';
 
 const MAX_REPLY_LENGTH = 600;
-const REPLY_RECOVERY = 'Your answer is still in the chat. Select “Retry reply” or create a note from your answers.';
+const REPLY_RECOVERY = 'Your answer is still here. Try again or use your answers as a note.';
 const REFLECT_SYSTEM = `You are a badminton tutor helping a learner reflect in English on a recent lesson.
 Learners may write in any language. Reply in English, using a detail from their latest share in the context of the conversation.
 If they ask for help, briefly address their question before asking your own. Do not repeat or translate their question.

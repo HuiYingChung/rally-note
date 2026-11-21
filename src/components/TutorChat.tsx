@@ -27,7 +27,7 @@ export default function TutorChat({
 }: TutorChatProps) {
   const startedWithComposer = useRef(!!composer);
   const [pending, setPending] = useState<Operation | null>(null);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<{ message: string; operation: Operation } | null>(null);
   const request = useRef<{ controller: AbortController; operation: Operation } | null>(null);
   const conversation = useRef<HTMLDivElement>(null);
   const showOpeningDots = !history.length && !reducedMotion && !startedWithComposer.current;
@@ -67,7 +67,7 @@ export default function TutorChat({
     const controller = new AbortController();
     request.current = { controller, operation };
     setPending(operation);
-    setError('');
+    setError(null);
     const timer = window.setTimeout(() => controller.abort(), 30_000);
     const drafting = operation !== 'reply';
     async function applyResult() {
@@ -101,11 +101,10 @@ export default function TutorChat({
       else await applyResult();
     } catch (cause) {
       if (request.current?.controller !== controller) return;
-      if (controller.signal.aborted) {
-        setError(drafting ? 'Note creation timed out.' : 'Your tutor did not reply in time.');
-      } else {
-        setError(cause instanceof Error ? cause.message : 'The service is unavailable.');
-      }
+      const message = controller.signal.aborted
+        ? (drafting ? 'Note creation timed out.' : 'Your tutor did not reply in time.')
+        : (cause instanceof Error ? cause.message : 'The service is unavailable.');
+      setError({ message, operation });
     } finally {
       window.clearTimeout(timer);
       if (request.current?.controller === controller) {
@@ -121,7 +120,7 @@ export default function TutorChat({
     const turns: ChatMessage[] = [...messages, { role: 'learner', content }];
     // Save the turn and clear the composer together, before contacting the service.
     onChange({ chatHistory: turns, chatRoundCount: roundCount, chatComposer: '' });
-    setError('');
+    setError(null);
     if (!atLimit) void submit('reply', turns);
   }
 
@@ -158,7 +157,7 @@ export default function TutorChat({
         )}
       </div>
 
-      {error && <p className="field-error" role="alert">{error}</p>}
+      {error && <p className="field-error" role="alert">{error.message}</p>}
 
       {!hasShare && existingText.trim() && (
         <div style={{ fontSize: '.9375rem' }}>
@@ -193,12 +192,14 @@ export default function TutorChat({
           Send
         </button>
         {canRetry && <button type="button" className="btn-secondary"
-          onClick={() => { if (!request.current) void submit('reply', messages); }}>Retry reply</button>}
+          onClick={() => { if (!request.current) void submit('reply', messages); }}>
+          {error?.operation === 'reply' ? 'Try again' : 'Get tutor reply'}
+        </button>}
         {hasShare && <button type="button" className="btn-primary" onClick={finish} disabled={!canFinish}>
           {busyDraft ? 'Creating note…' : 'Finish & create note'}
         </button>}
         {error && canFinish && <button type="button" className="btn-secondary" onClick={() => void submit('answers', turnsForNote())}>
-          Create editable note from my answers
+          Use my answers as a note
         </button>}
         <button type="button" className="btn-secondary" onClick={cancel} disabled={disabled}>Cancel chat</button>
       </div>

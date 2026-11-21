@@ -217,6 +217,7 @@ export default function NewNotePage() {
   const label = chosen ? formatDisplayDate(chosen.date) + ' · ' + formatDisplayTime(chosen.time) : '';
   const missingLesson = lessonsReady && !!draft.chosenLessonId && !chosen;
   const fieldsDisabled = saving;
+  const hasUnfinishedChat = draft.chatComposer?.trim() || draft.chatHistory?.some(turn => turn.role === 'learner');
 
   if (discardTarget) return <main className="page-content">
     <h1 className="page-title">Discard this note?</h1>
@@ -308,7 +309,7 @@ export default function NewNotePage() {
       {draft.chatFinished ? <p role="status">Chat complete. Review your note before saving.</p> : <>
         <button type="button" className="btn-secondary" aria-describedby="capture-chat-hint"
           onClick={openChat} disabled={saving || !lessonsReady}>
-          Chat with your AI tutor (optional)
+          {hasUnfinishedChat ? 'Resume chat (optional)' : 'Chat with your AI tutor (optional)'}
         </button>
         <p id="capture-chat-hint">Answer up to three follow-up questions, then turn your chat into a note you can edit.</p>
       </>}

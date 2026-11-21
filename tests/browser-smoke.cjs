@@ -315,8 +315,8 @@ async function chatTutor(p) {
     await p.click('Add lesson note');
     await p.wait(() => !!document.querySelector('#capture-text'));
   }
-  async function openChat() {
-    await p.click(chatButton);
+  async function openChat(label = chatButton) {
+    await p.click(label);
     await p.shows(greeting);
   }
   async function replyAfter(action, completedRounds) {
@@ -334,7 +334,7 @@ async function chatTutor(p) {
   }
   async function checkChatFinished() {
     await p.shows('Chat complete. Review your note before saving.');
-    assert.equal(await p.evaluate(name => [...document.querySelectorAll('button')].some(b => b.textContent.trim() === name), chatButton), false);
+    assert.equal(await p.evaluate(names => [...document.querySelectorAll('button')].some(b => names.includes(b.textContent.trim())), [chatButton, 'Resume chat (optional)']), false);
   }
   async function finishDraft() {
     const from = p.apiResponses.length;
@@ -435,7 +435,7 @@ async function chatTutor(p) {
   await p.evaluate(() => { document.documentElement.dataset.beforeSmokeRefresh = 'yes'; });
   await p.call('Page.reload');
   await p.wait(() => document.documentElement && !document.documentElement.dataset.beforeSmokeRefresh && !!document.querySelector('#capture-text'));
-  await openChat();
+  await openChat('Resume chat (optional)');
   assert.deepEqual(await transcript(), beforeReload, 'restore exact learner and tutor text, with a single greeting');
   assert.equal(await p.evaluate(() => document.querySelector('#tutor-composer').value), turns[1]);
   assert.deepEqual(p.apiRequests.slice(fromRestore), [reflectRoute], 'restoring does not replay the request');
@@ -470,7 +470,7 @@ async function chatTutor(p) {
   await p.shows(reflectError);
   assert.equal(await p.evaluate(() => getComputedStyle(document.querySelector('.tutor-chat [role="alert"]')).color), 'rgb(117, 117, 117)');
   assert.equal(await p.evaluate(() => document.querySelector('[aria-label="AI tutor is typing"]') !== null), false);
-  await replyAfter(() => p.click('Retry reply'), 1);
+  await replyAfter(() => p.click('Try again'), 1);
   assert.deepEqual((await transcript()).filter(m => m.role === 'learner').map(m => m.text), [recovered]);
   p.failNextRequest(reflectRoute, reflectError);
   await share(later);
@@ -479,7 +479,7 @@ async function chatTutor(p) {
   p.failNextRequest(draftRoute, draftError);
   await p.click(finishButton);
   await p.shows(draftError);
-  await p.click('Create editable note from my answers');
+  await p.click('Use my answers as a note');
   await p.wait(() => !!document.querySelector('#capture-text'));
   await checkChatFinished();
   const manualNote = await p.evaluate(() => document.querySelector('#capture-text').value);

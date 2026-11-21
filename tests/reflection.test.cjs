@@ -71,7 +71,7 @@ test('the tutor prompt and API allow a 600-character reply and reject a 601-char
   chat.mock.mockImplementation(async () => overLimit);
   const rejected = await post(reflect, body, randomUUID());
   assert.equal(rejected.status, 502);
-  assert.equal(rejected.data.error.message, 'The tutor’s reply was too long to show. Your answer is still in the chat. Select “Retry reply” or create a note from your answers.');
+  assert.equal(rejected.data.error.message, 'The tutor’s reply was too long to show. Your answer is still here. Try again or use your answers as a note.');
 });
 
 test('invalid model output is never cached; the same learner can retry the same inputs', async t => {
@@ -88,7 +88,7 @@ test('invalid model output is never cached; the same learner can retry the same 
   for (let attempt = 0; attempt < 2; attempt++) {
     const rejected = await followUp();
     assert.equal(rejected.status, 502);
-    assert.equal(rejected.data.error.message, 'The tutor’s reply didn’t end with one clear follow-up question. Your answer is still in the chat. Select “Retry reply” or create a note from your answers.');
+    assert.equal(rejected.data.error.message, 'The tutor’s reply didn’t end with one clear follow-up question. Your answer is still here. Try again or use your answers as a note.');
   }
   const validReply = await followUp();
   assert.deepEqual(validReply, { status: 200, data: { reply: 'What cue could help next time?' } });
