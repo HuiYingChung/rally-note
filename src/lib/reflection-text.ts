@@ -1,5 +1,26 @@
+import type { ChatMessage } from './types';
+
 export const REFLECTION_GREETING = "Hi! What's one moment from this lesson you'd like to talk through?";
 export const MAX_REFLECTION_ROUNDS = 3;
+
+/** Keep the conversation verbatim when the learner takes it straight to the editor. */
+export function formatChatAsNote(existingText: string, history: ChatMessage[]): string {
+  const turns = history.filter((turn, index) =>
+    turn.content.trim() && !(index === 0 && turn.role === 'tutor' && turn.content === REFLECTION_GREETING));
+  const note = existingText.trim();
+  const opening = turns[0]?.role === 'learner' ? turns[0].content.trim() : '';
+  const openingIncludesNote = opening === note || (opening.startsWith(note) &&
+    (/\p{P}$/u.test(note) || /^[\s\p{P}]/u.test(opening.slice(note.length))));
+  const parts: string[] = [];
+  if (note && !openingIncludesNote) parts.push(existingText);
+
+  const hasTutorReply = turns.some(turn => turn.role === 'tutor');
+  for (const { role, content } of turns) {
+    const speaker = role === 'tutor' ? 'AI tutor' : 'You';
+    parts.push(hasTutorReply ? `${speaker}: ${content}` : content);
+  }
+  return parts.join('\n\n');
+}
 
 function sentences(text: string): string[] {
   return text.split(/(?<=[.!?])\s+|[\r\n]+/u).map(sentence => sentence.trim()).filter(Boolean);
