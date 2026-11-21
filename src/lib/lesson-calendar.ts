@@ -23,9 +23,14 @@ export function filterRecords(lessons: Lesson[], date: string, status: string, a
 }
 
 export function recordDateOptions(lessons: Lesson[], selected: string) {
-  const months = [...new Set(lessons.map(l => l.date.slice(0, 7)).filter(validMonth))].sort();
-  const options = [...new Set(['2026-11', '2026-11-17', '2026-10', '2026-12', ...months, selected].filter(Boolean))];
-  return options.map(value => ({
+  const options = new Set<string>();
+  for (const { date } of lessons) {
+    if (!validDateFilter(date)) continue;
+    options.add(date.slice(0, 7));
+    options.add(date);
+  }
+  if (validDateFilter(selected)) options.add(selected);
+  return [...options].sort().map(value => ({
     value,
     label: validMonth(value) ? new Date(value + '-01T12:00Z').toLocaleDateString('en-US', {
       timeZone: 'UTC', month: 'long', year: 'numeric',

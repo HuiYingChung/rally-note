@@ -1,18 +1,17 @@
 import { getDB } from './db';
+import { TIMEZONE, toLocalDate } from './clock';
 import { reviewedTeachingCards, topicIdsForText } from './knowledge';
 import type { Lesson, LessonNote, CoachQuestion, NoteQuestionLink } from './types';
 
-function referenceData() {
-  const tz = 'America/Chicago';
-  const now = Date.now();
-
+function referenceData(now: number) {
   // --- Lessons ---
-  const lessons: Lesson[] = [
+  // Keep the original IDs so saved notes, coach questions and links still resolve.
+  const lessons: (Omit<Lesson, 'date'> & { dayOffset: number })[] = [
     {
       id: 'lesson-oct30-2026',
-      date: '2026-10-30',
+      dayOffset: -19,
       time: '10:00',
-      timezone: tz,
+      timezone: TIMEZONE,
       coach: 'Coach Morgan',
       location: 'North Court 1',
       status: 'completed',
@@ -21,9 +20,9 @@ function referenceData() {
     },
     {
       id: 'lesson-nov06-2026',
-      date: '2026-11-06',
+      dayOffset: -12,
       time: '10:00',
-      timezone: tz,
+      timezone: TIMEZONE,
       coach: 'Coach Morgan',
       location: 'North Court 1',
       status: 'completed',
@@ -32,9 +31,9 @@ function referenceData() {
     },
     {
       id: 'lesson-nov13-2026',
-      date: '2026-11-13',
+      dayOffset: -5,
       time: '10:00',
-      timezone: tz,
+      timezone: TIMEZONE,
       coach: 'Coach Morgan',
       location: 'North Court 1',
       status: 'completed',
@@ -43,9 +42,9 @@ function referenceData() {
     },
     {
       id: 'lesson-nov17a-2026',
-      date: '2026-11-17',
+      dayOffset: -1,
       time: '10:00',
-      timezone: tz,
+      timezone: TIMEZONE,
       coach: 'Coach Morgan',
       location: 'North Court 1',
       status: 'completed',
@@ -54,9 +53,9 @@ function referenceData() {
     },
     {
       id: 'lesson-nov17b-2026',
-      date: '2026-11-17',
+      dayOffset: -1,
       time: '18:00',
-      timezone: tz,
+      timezone: TIMEZONE,
       coach: 'Coach Morgan',
       location: 'North Court 2',
       status: 'completed',
@@ -65,9 +64,9 @@ function referenceData() {
     },
     {
       id: 'lesson-nov20-2026',
-      date: '2026-11-20',
+      dayOffset: 2,
       time: '10:00',
-      timezone: tz,
+      timezone: TIMEZONE,
       coach: 'Coach Morgan',
       location: 'North Court 2',
       planNotes: 'Doubles defence focus',
@@ -167,7 +166,8 @@ function startSeedTransaction(db: Awaited<ReturnType<typeof getDB>>) {
 type SeedTransaction = ReturnType<typeof startSeedTransaction>;
 
 async function installReferenceData(tx: SeedTransaction) {
-  const data = referenceData();
+  const now = Date.now();
+  const data = referenceData(now);
   const lessons = tx.objectStore('lessons');
   const notes = tx.objectStore('lessonNotes');
   const questions = tx.objectStore('coachQuestions');
@@ -180,8 +180,14 @@ async function installReferenceData(tx: SeedTransaction) {
   const established = hasSeedLesson ||
     existingNotes.some(n => data.notes.some(f => f.id === n.id)) ||
     existingQuestions.some(q => data.questions.some(f => f.id === q.id));
-  for (const lesson of data.lessons) {
-    if (!existingLessons.some(l => l.id === lesson.id)) await lessons.add(lesson);
+  // A partial V1 journal can still reference a missing original lesson. Restore its historical date.
+  const anchorDate = established ? '2026-11-18' : toLocalDate(new Date(now));
+  for (const { dayOffset, ...lesson } of data.lessons) {
+    if (existingLessons.some(l => l.id === lesson.id)) continue;
+    // Shift the date on the calendar, including across daylight-saving changes.
+    const day = new Date(anchorDate + 'T00:00:00Z');
+    day.setUTCDate(day.getUTCDate() + dayOffset);
+    await lessons.add({ ...lesson, date: day.toISOString().slice(0, 10) });
   }
   if (!established) {
     for (const note of data.notes) if (!await notes.get(note.id)) await notes.add(note);

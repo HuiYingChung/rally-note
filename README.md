@@ -11,7 +11,7 @@ Open [RallyNote locally](http://localhost:3000/calendar). The journal stores its
 
 Phase 2 defaults to `APP_AI_MODE=fixture`. Fixture actions make zero IBM requests.
 
-The `competition/text-reflection` branch replaces voice capture with a written notes and guided reflection flow. The existing lesson notes text area is immediately visible and editable. A **Chat with your AI tutor** button opens an optional text conversation — the tutor asks up to three reflective follow-up questions, then turns the learner's answers into an editable note draft. Fixture mode returns input-sensitive replies without any IBM call. The transcript, re-record and microphone permissions paths are removed from this branch; existing notes with voice transcripts remain readable and editable.
+Learners can type directly into the lesson note field or choose **Chat with your AI tutor** for an optional text conversation. The tutor asks up to three follow-up questions and can turn the learner's answers into an editable draft. In fixture mode, replies use the learner's input and make zero IBM calls. Learners can still read and edit existing notes that contain voice transcripts.
 
 ## Local live checks
 
@@ -23,9 +23,9 @@ Public live mode shares five attempts per rolling minute and 30 per rolling 24 h
 
 Opening the tutor, typing, editing and saving are local. Each uncached follow-up uses one model request, up to three per conversation. Finishing uses one more request to draft the note. On the direct writing path, generating a summary is optional. Opening a related concept, preparing a question suggestion, checking a source or viewing a lesson brief may each use one additional call when the input has no reusable result. An unchanged successful result can be reused for the same learner. The journal keeps manual saving available when a provider is unavailable or the trial budget has run out.
 
-## Reproduce the wireframes
+## Calendar and sample lessons
 
-Copy `.env.example` to `.env.local` on a fresh checkout. Set `NEXT_PUBLIC_REFERENCE_CLOCK=true` and restart the development server to reproduce Nov 18, 2026 at noon in Chicago. Leave it blank for everyday use. For a production build the clock is set at build time.
+RallyNote uses the current time and shows lesson dates in the America/Chicago time zone. When you first open a new journal, it adds past lessons with practice notes and schedules a sample lesson two calendar days ahead. You can open its Next Lesson Brief from the calendar. The journal keeps the saved dates on later visits.
 
 ## Checks
 
@@ -35,11 +35,11 @@ npm run typecheck
 npm run build
 ```
 
-For the optional browser check, run a local server with the reference clock and fixture mode. In a second terminal run `node tests/browser-smoke.cjs http://127.0.0.1:3000`. The script opens an isolated Chromium profile. Set `CHROME_PATH` to a local Chrome executable if automatic discovery needs help.
+For the optional browser check, run a local server in fixture mode. In a second terminal run `node tests/browser-smoke.cjs http://127.0.0.1:3000`. The script opens an isolated Chromium profile. Set `CHROME_PATH` to a local Chrome executable if automatic discovery needs help.
 
 The browser smoke test covers the full **Chat with your AI tutor** flow: greeting, open/cancel preserving draft, early Finish with unsent composer text, all three follow-up rounds with the final learner answer included, reflect failure recovery, and draft persistence across a simulated refresh.
 
-To check the underlying PCM audio library independently (not the removed voice UI), run `node tests/browser-recording.cjs`. It starts its own loopback test server and isolated Chromium profile. To check manual saving at the limit, start a local live server with the reference clock and `RATE_LOCAL_PER_MINUTE=0`, then run `node tests/browser-smoke.cjs http://127.0.0.1:3000 --quota`.
+To check the underlying PCM audio library independently (not the removed voice UI), run `node tests/browser-recording.cjs`. It starts its own loopback test server and isolated Chromium profile. To check manual saving at the limit, start a local live server with `RATE_LOCAL_PER_MINUTE=0`, then run `node tests/browser-smoke.cjs http://127.0.0.1:3000 --quota`.
 
 ## Bob execution records
 

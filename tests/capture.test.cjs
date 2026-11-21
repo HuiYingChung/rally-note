@@ -2,11 +2,11 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const Module = require('node:module');
 const { setImmediate: tick } = require('node:timers/promises');
-const { enableReferenceClock } = require('../src/lib/clock');
+const { toLocalDate } = require('../src/lib/clock');
 const { newCaptureDraft, captureOriginal, canCapture, captureErrors, readSummary } = require('../src/lib/noteCapture');
 
-const lesson = { id: 'first', date: '2026-11-17', time: '10:00', timezone: 'America/Chicago', status: 'completed', coach: 'Morgan', location: 'North' };
-enableReferenceClock(new Date('2026-11-18T18:00:00Z'));
+const twoDaysMs = 2 * 24 * 60 * 60 * 1000;
+const lesson = { id: 'first', date: toLocalDate(new Date(Date.now() - twoDaysMs)), time: '10:00', timezone: 'America/Chicago', status: 'completed', coach: 'Morgan', location: 'North' };
 
 test('lesson identity and canonical source text survive date selection, voice and summary review', () => {
   const draft = newCaptureDraft('capture-12345678', 'first', '/lessons/first');
@@ -15,7 +15,8 @@ test('lesson identity and canonical source text survive date selection, voice an
   assert.equal(captureOriginal(draft), draft.originalText + '\n\n' + draft.acceptedTranscript);
   assert.equal(canCapture(lesson), true);
   assert.equal(canCapture({ ...lesson, status: 'scheduled' }), true);
-  for (const invalid of [undefined, { ...lesson, status: 'cancelled' }, { ...lesson, date: '2026-12-01' }]) {
+  const futureDate = toLocalDate(new Date(Date.now() + twoDaysMs));
+  for (const invalid of [undefined, { ...lesson, status: 'cancelled' }, { ...lesson, date: futureDate }]) {
     assert.deepEqual(captureErrors(draft, invalid), ['Choose a lesson date and time.']);
   }
   assert.deepEqual(captureErrors({ ...draft, originalText: ' ', acceptedTranscript: '', step: 'summary' }, lesson), ['Add lesson notes before saving.']);

@@ -56,6 +56,24 @@ test('only delivered follow-ups consume rounds; the third answer can be drafted 
   assert.equal((await post(reflect, { history: [greeting, learner('A serve'), learner('I felt late.')], roundCount: 0 })).status, 200);
 });
 
+test('the tutor prompt and API allow a 600-character reply and reject a 601-character reply', async t => {
+  const body = { history: [greeting, learner('I tried a shorter serve.')], roundCount: 0 };
+  const atLimit = 'a'.repeat(599) + '?';
+  const overLimit = 'a' + atLimit;
+  process.env.APP_AI_MODE = 'live';
+  t.after(() => { process.env.APP_AI_MODE = 'fixture'; clearCache(); });
+  t.mock.method(quota, 'activeConfig', () => ({ profile: 'local' }));
+  t.mock.method(watsonx, 'getWatsonxConfig', () => ({}));
+  const chat = t.mock.method(watsonx, 'watsonxChat', async () => atLimit);
+
+  assert.deepEqual(await post(reflect, body, randomUUID()), { status: 200, data: { reply: atLimit } });
+  assert.match(chat.mock.calls[0].arguments[1], /\b600[\s-]+characters?\b/i);
+  chat.mock.mockImplementation(async () => overLimit);
+  const rejected = await post(reflect, body, randomUUID());
+  assert.equal(rejected.status, 502);
+  assert.match(rejected.data.error.message, /600-character limit/);
+});
+
 test('invalid model output is never cached; the same learner can retry the same inputs', async t => {
   const cookie = randomUUID();
   const history = [greeting, learner('I sent the lift too far.')];

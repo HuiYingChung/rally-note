@@ -5,11 +5,13 @@ import { MAX_REFLECTION_ROUNDS } from '@/lib/reflection-text';
 import { cachedLiveCall } from '@/lib/resultCache';
 import { getWatsonxConfig, watsonxChat, WatsonxError } from '@/lib/watsonx';
 
+const MAX_REPLY_LENGTH = 600;
 const REFLECT_SYSTEM = `You are a badminton tutor helping a learner reflect in English on a recent lesson.
 Use one specific detail from their latest share and the preceding exchange. You may briefly reflect on it first.
 End with exactly one open-ended question about what they noticed, how they made a decision, or what they might try.
 Respect uncertainty and corrections. Do not supply the expected answer, diagnose a movement you did not see,
-or invent advice from a coach. Keep your reply under 120 words.`;
+or invent advice from a coach. Use at most ${MAX_REPLY_LENGTH} characters for the entire reply, including spaces
+and punctuation. Use a single question mark (?) as the final character.`;
 
 /** Anchor the fixture to a continuous excerpt of the latest learner message. */
 function fixtureReply(latest: string, followUps: number): string {
@@ -43,7 +45,10 @@ export async function POST(request: Request) {
     }));
     const reply = await cachedLiveCall(request, 'reflect', messages, async () => {
       const answer = await watsonxChat(messages, REFLECT_SYSTEM);
-      if (answer.length > 600 || !/^[^?？]+\?$/u.test(answer)) {
+      if (answer.length > MAX_REPLY_LENGTH) {
+        throw new WatsonxError(`The tutor's reply exceeded the ${MAX_REPLY_LENGTH}-character limit.`);
+      }
+      if (!/^[^?？]+\?$/u.test(answer)) {
         throw new WatsonxError('The tutor could not return a single follow-up question.');
       }
       return answer;

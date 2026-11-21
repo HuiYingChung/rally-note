@@ -148,6 +148,17 @@ async function scenarios(p) {
   await p.shows('Doubles defence. I kept drifting behind my partner');
   console.log('PASS fresh deep link seeds the source note and its linked question');
 
+  await p.go('/calendar');
+  const today = await p.wait(() => {
+    const chicagoDate = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Chicago' });
+    const selected = document.querySelector('button[aria-current="date"]')?.getAttribute('aria-label');
+    return selected?.split(',')[0] === chicagoDate && chicagoDate;
+  });
+  await p.click('View practice focus and questions');
+  await p.shows('Focus drawn from these notes');
+  await p.shows(seeded);
+  console.log('PASS calendar opens on the current Chicago date and the upcoming brief includes source notes and a coach question');
+
   const topic = '/topics/topic-doublesdefence';
   await p.go(topic);
   await p.wait(() => [...document.querySelectorAll('a')].some(a => a.pathname === '/notes/note-nov06-doubles'));
@@ -176,16 +187,19 @@ async function scenarios(p) {
     await p.wait(own => [...document.querySelectorAll('a.note-row')].some(a => a.pathname === own), newNotes[index]);
     assert.equal(await p.evaluate(other => [...document.querySelectorAll('a.note-row')].some(a => a.pathname === other), newNotes[1 - index]), false);
   }
-  console.log('PASS both Nov 17 sessions save and edit distinct notes');
+  console.log('PASS the two sessions on the same day save and edit distinct notes');
 
+  const scheduled = new Date(today + 'T12:00:00Z');
+  scheduled.setUTCDate(scheduled.getUTCDate() + 14);
+  const scheduledDate = scheduled.toISOString().slice(0, 10);
   await p.go('/lessons/new');
-  await p.field('#date', '2099-06-18');
+  await p.field('#date', scheduledDate);
   await p.field('#time', '10:15');
   await p.field('#coach', 'Smoke coach');
   await p.field('#location', 'Smoke court');
   await p.click('Save plan');
   await p.wait(() => location.pathname === '/calendar');
-  await p.go('/records?date=2099-06-18');
+  await p.go('/records?date=' + scheduledDate);
   await p.wait(() => {
     const record = [...document.querySelectorAll('li a')].find(link => link.innerText.includes('Smoke court'));
     if (!record) return false;
