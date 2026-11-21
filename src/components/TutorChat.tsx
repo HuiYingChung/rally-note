@@ -1,10 +1,10 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { MAX_REFLECTION_ROUNDS, REFLECTION_GREETING, mergeLearnerContributions } from '@/lib/reflection-text';
+import { MAX_REFLECTION_ROUNDS, REFLECTION_GREETING, formatChatAsNote } from '@/lib/reflection-text';
 import type { ChatMessage, WorkingState } from '@/lib/types';
 
 type ChatDraft = Pick<WorkingState, 'chatHistory' | 'chatRoundCount' | 'chatComposer'>;
-type Operation = 'reply' | 'draft' | 'answers';
+type Operation = 'reply' | 'draft' | 'chat-note';
 
 export interface TutorChatProps {
   existingText: string;
@@ -34,7 +34,7 @@ export default function TutorChat({
   const hasShare = history.some(message => message.role === 'learner');
   const lastWasLearner = history.at(-1)?.role === 'learner';
   const atLimit = roundCount >= MAX_REFLECTION_ROUNDS;
-  const busyDraft = pending === 'draft' || pending === 'answers';
+  const busyDraft = pending === 'draft' || pending === 'chat-note';
   const canFinish = hasShare && !busyDraft && !disabled;
   const replyFailed = error?.replyFailed ?? false;
 
@@ -73,9 +73,8 @@ export default function TutorChat({
     const drafting = operation !== 'reply';
     async function applyResult() {
       if (controller.signal.aborted) return;
-      if (operation === 'answers') {
-        const parts = turns.filter(turn => turn.role === 'learner').map(turn => turn.content);
-        onFinish(mergeLearnerContributions(existingText, parts), turns, roundCount);
+      if (operation === 'chat-note') {
+        onFinish(formatChatAsNote(existingText, turns), turns, roundCount);
         return;
       }
       const response = await fetch(drafting ? '/api/notes/chat-draft' : '/api/notes/reflect', {
@@ -200,10 +199,13 @@ export default function TutorChat({
         {hasShare && !replyFailed && <button type="button" className="btn-primary" onClick={finish} disabled={!canFinish}>
           {busyDraft ? 'Creating note…' : 'Finish & create note'}
         </button>}
-        {error && hasShare && <button type="button" className="btn-secondary" disabled={!canFinish || !!pending}
-          onClick={() => void submit('answers', turnsForNote())}>
-          Use my answers as a note
-        </button>}
+        {error && hasShare && <>
+          <button type="button" className="btn-secondary" disabled={!canFinish || !!pending}
+            aria-describedby="chat-note-hint" onClick={() => void submit('chat-note', turnsForNote())}>
+            Use this chat as a note
+          </button>
+          <p id="chat-note-hint">Includes your messages and any tutor replies. You can edit before saving.</p>
+        </>}
         {!replyFailed && <button type="button" className="btn-secondary" onClick={cancel} disabled={disabled}>Cancel chat</button>}
       </div>
     </section>

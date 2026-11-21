@@ -467,7 +467,7 @@ async function chatTutor(p) {
   const unsent = 'I want to raise it earlier.';
   const reflectError = 'Reflect unavailable for this test.';
   const draftError = 'Draft unavailable for this test.';
-  const manualButton = 'Use my answers as a note';
+  const manualButton = 'Use this chat as a note';
   const recoveryActions = ['Try again', manualButton];
   const tutorActions = () => p.evaluate(() => [...document.querySelectorAll('.tutor-chat button')]
     .filter(button => button.getClientRects().length).map(button => button.innerText.trim()));
@@ -495,6 +495,10 @@ async function chatTutor(p) {
   await p.field('#capture-text', original);
   await openChat();
   const fromManual = p.apiRequests.length;
+  await replyAfter(() => share(recovered), 1);
+  const deliveredReply = (await transcript()).at(-1);
+  assert.equal(deliveredReply.role, 'tutor');
+  assert.notEqual(deliveredReply.text, greeting);
   const releaseFailure = p.holdNextRequest(reflectRoute);
   p.failNextRequest(reflectRoute, reflectError);
   try {
@@ -507,20 +511,32 @@ async function chatTutor(p) {
   await p.click(manualButton);
   await checkChatFinished();
   const manualNote = await p.evaluate(() => document.querySelector('#capture-text').value);
-  for (const text of [original, later, unsent]) assert.equal(manualNote.split(text).length - 1, 1, text);
-  assert.deepEqual(p.apiRequests.slice(fromManual), [reflectRoute], 'manual recovery must not generate a draft');
-  console.log('PASS offline recovery from a failed follow-up keeps existing, sent and unsent text exactly once');
+  assert.deepEqual(manualNote.split(/\n+/), [
+    original, 'You: ' + recovered, 'AI tutor: ' + deliveredReply.text, 'You: ' + later, 'You: ' + unsent,
+  ]);
+  await p.click('Save note');
+  await p.wait(() => location.pathname.startsWith('/notes/') && location.pathname !== '/notes/new');
+  const savedManualNote = await p.href();
+  await p.go('/notes');
+  await p.shows('Lesson Notes');
+  await p.go(savedManualNote);
+  await p.wait(() => !!document.querySelector('.pilot-personal .pilot-note-text'));
+  assert.equal(await p.evaluate(() => document.querySelector('.pilot-personal .pilot-note-text').textContent), manualNote);
+  assert.deepEqual(p.apiRequests.slice(fromManual), [reflectRoute, reflectRoute], 'manual recovery, save and reopen make no AI calls');
+  console.log('PASS local recovery saves and reopens the original note, delivered tutor reply, sent and unsent learner text in order');
 
   await openEditor();
   await openChat();
   const fromDraftFailure = p.apiRequests.length;
   await replyAfter(() => share(recovered), 1);
+  const draftTutorReply = (await transcript()).at(-1).text;
   p.failNextRequest(draftRoute, draftError);
   await p.click(finishButton);
   await p.shows(draftError);
   await p.click(manualButton);
   await checkChatFinished();
-  assert.equal(await p.evaluate(() => document.querySelector('#capture-text').value), recovered);
+  const fallbackNote = await p.evaluate(() => document.querySelector('#capture-text').value);
+  assert.deepEqual(fallbackNote.split(/\n+/), ['You: ' + recovered, 'AI tutor: ' + draftTutorReply]);
   assert.deepEqual(p.apiRequests.slice(fromDraftFailure), [reflectRoute, draftRoute]);
   assert.ok(!p.apiRequests.includes('/api/voice/transcribe'));
   console.log('PASS failed draft generation independently offers offline recovery');

@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const reflect = require('../src/app/api/notes/reflect/route');
 const draft = require('../src/app/api/notes/chat-draft/route');
-const { mergeLearnerContributions, REFLECTION_GREETING } = require('../src/lib/reflection-text');
+const { formatChatAsNote, mergeLearnerContributions, REFLECTION_GREETING } = require('../src/lib/reflection-text');
 const watsonx = require('../src/lib/watsonx');
 const quota = require('../src/lib/rateLimiter');
 const { clearCache } = require('../src/lib/resultCache');
@@ -20,6 +20,20 @@ async function post(route, body, cookie) {
   }));
   return { status: response.status, data: await response.json() };
 }
+
+test('a chat note preserves who said what, including repeated turns and line breaks', () => {
+  const opening = '我想練輪轉。';
+  const reply = 'Where was your partner?';
+  const followUp = '我在後場。\n搭檔在前場。';
+  const history = [greeting, learner(opening), tutor(reply), learner(followUp), tutor(reply), learner(followUp)];
+  const transcript = ['You: ' + opening, 'AI tutor: ' + reply, 'You: ' + followUp, 'AI tutor: ' + reply, 'You: ' + followUp].join('\n\n');
+  assert.equal(formatChatAsNote('原本的筆記', history), '原本的筆記\n\n' + transcript);
+  assert.equal(formatChatAsNote(opening, history), transcript);
+  assert.equal(formatChatAsNote(opening, [learner(opening + '搭檔在前面。')]), opening + '搭檔在前面。');
+  assert.equal(formatChatAsNote('Net', [learner('Netherlands match')]), 'Net\n\nNetherlands match');
+  assert.equal(formatChatAsNote('', [greeting, learner(opening)]), opening);
+  assert.equal(formatChatAsNote('', [learner(opening), tutor(reply)]), 'You: ' + opening + '\n\nAI tutor: ' + reply);
+});
 
 test('draft shares preserve the original note once, including expansions and actual corrections', async () => {
   const original = 'We both went for the shot down the middle.';
@@ -71,7 +85,7 @@ test('the tutor prompt and API allow a 600-character reply and reject a 601-char
   chat.mock.mockImplementation(async () => overLimit);
   const rejected = await post(reflect, body, randomUUID());
   assert.equal(rejected.status, 502);
-  assert.equal(rejected.data.error.message, 'The tutor’s reply was too long to show. Your answer is still here. Try again or use your answers as a note.');
+  assert.equal(rejected.data.error.message, 'The tutor’s reply was too long to show. Your messages are still here. Try again or use this chat as a note.');
 });
 
 test('invalid model output is never cached; the same learner can retry the same inputs', async t => {
@@ -88,7 +102,7 @@ test('invalid model output is never cached; the same learner can retry the same 
   for (let attempt = 0; attempt < 2; attempt++) {
     const rejected = await followUp();
     assert.equal(rejected.status, 502);
-    assert.equal(rejected.data.error.message, 'The tutor’s reply didn’t end with one clear follow-up question. Your answer is still here. Try again or use your answers as a note.');
+    assert.equal(rejected.data.error.message, 'The tutor’s reply didn’t end with one clear follow-up question. Your messages are still here. Try again or use this chat as a note.');
   }
   const validReply = await followUp();
   assert.deepEqual(validReply, { status: 200, data: { reply: 'What cue could help next time?' } });
