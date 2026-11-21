@@ -8,7 +8,7 @@ import { getAllLessons, getLesson } from '@/lib/db';
 import { formatDisplayDate, formatDisplayTime } from '@/lib/clock';
 import { withReturn } from '@/lib/navigation';
 import { MAX_NOTE_CHARS } from '@/lib/captureLimits';
-import { canCapture, captureErrors, captureOriginal, readSummary, type CaptureDraft } from '@/lib/noteCapture';
+import { canCapture, captureErrors, captureOriginal, LESSON_SELECTION_MESSAGE, readSummary, type CaptureDraft } from '@/lib/noteCapture';
 import { CaptureLessonChanged, commitCapturedNote } from '@/lib/captureStorage';
 import type { ChatMessage, Lesson } from '@/lib/types';
 import styles from '../note-layout.module.css';
@@ -139,7 +139,7 @@ export default function NewNotePage() {
     try {
       const lesson = await getLesson(current.chosenLessonId!);
       if (summaryRequest.current !== controller) return;
-      if (!canCapture(lesson)) { setErrors(['Choose a lesson date and time.']); setReload(n => n + 1); return; }
+      if (!canCapture(lesson)) { setErrors([LESSON_SELECTION_MESSAGE]); setReload(n => n + 1); return; }
       const response = await fetch('/api/notes/summarize', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
         body: JSON.stringify({ text })
@@ -173,7 +173,7 @@ export default function NewNotePage() {
       capture.leave(withReturn('/notes/' + encodeURIComponent(id), current.entryContext));
     } catch (err) {
       if (err instanceof CaptureLessonChanged) {
-        setErrors(['Choose a lesson date and time.']);
+        setErrors([LESSON_SELECTION_MESSAGE]);
         setReload(n => n + 1);
       } else setErrors(['Your note could not be saved on this device. Your draft is still open. Retry saving.']);
       lock.current = false;
@@ -188,7 +188,7 @@ export default function NewNotePage() {
     if (!current) return;
     const lesson = lessons.find(l => l.id === current.chosenLessonId);
     if (!canCapture(lesson)) {
-      setErrors(['Choose a lesson date and time.']);
+      setErrors([LESSON_SELECTION_MESSAGE]);
       return;
     }
     invalidateRequests();
@@ -278,8 +278,10 @@ export default function NewNotePage() {
     {lessonError && <div role="alert"><p className="field-error">{lessonError}</p>
       <button className="btn-link" type="button" onClick={() => setReload(v => v + 1)}>Retry loading lessons</button></div>}
     {capture.warning && <p role="status">{capture.warning}</p>}
-    {[...new Set(missingLesson ? ['Choose a lesson date and time.', ...errors] : errors)].map(message =>
-      <p key={message} className="field-error" role="alert">{message}</p>)}
+    {[...new Set(missingLesson ? [LESSON_SELECTION_MESSAGE, ...errors] : errors)].map(message =>
+      <p key={message} role="alert" className={message === LESSON_SELECTION_MESSAGE ? 'field-error text-[#757575]' : 'field-error'}>
+        {message}
+      </p>)}
 
     {captureStep && <section className="form-group pilot-writing" aria-labelledby="capture-writing-heading">
       <h2 id="capture-writing-heading"><label htmlFor="capture-text">Lesson notes</label></h2>
@@ -301,7 +303,7 @@ export default function NewNotePage() {
     </> : captureStep ? <div className="pilot-tutor">
       <button type="button" className="btn-secondary" aria-describedby="capture-chat-hint"
         onClick={openChat} disabled={saving || !lessonsReady}>
-        Chat with your AI tutor
+        Chat with your AI tutor (optional)
       </button>
       <p id="capture-chat-hint">Answer up to three follow-up questions, then turn your chat into a note you can edit.</p>
       {summaryError && <p className="field-error" role="alert">{summaryError}</p>}

@@ -74,17 +74,9 @@
 }
 
 .pilot-capture textarea::placeholder { color: var(--court); opacity: 1; }
-.pilot-tutor {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: .5rem .875rem;
-  margin: 1rem 0 1.5rem;
-}
-
-.pilot-tutor .btn-secondary { width: auto; }
-.pilot-tutor p { flex: 1 1 9rem; font-size: .9375rem; line-height: 1.4; }
-.pilot-actions, .pilot-detail-actions { display: grid; gap: .5rem; }
+.pilot-tutor { margin: 1rem 0 1.5rem; }
+.pilot-tutor p { font-size: .9375rem; line-height: 1.4; }
+.pilot-tutor, .pilot-actions, .pilot-detail-actions { display: grid; gap: .5rem; }
 
 /* Note detail */
 .pilot-detail { padding-bottom: calc(6.75rem + env(safe-area-inset-bottom)); }

@@ -118,7 +118,8 @@ test('Chat with AI tutor button opens TutorChat; cancel preserves draft; onFinis
   const page = capturePage(draft);
   page.render(); await tick();
   // Chat button is visible on the capture step.
-  const chatButton = page.render().find(n => n.type === 'button' && page.string(n) === 'Chat with your AI tutor');
+  const chatButtonLabel = 'Chat with your AI tutor (optional)';
+  const chatButton = page.render().find(n => n.type === 'button' && page.string(n) === chatButtonLabel);
   assert.ok(chatButton, 'Chat with your AI tutor button present');
   // No TutorChat component rendered yet.
   assert.ok(!page.render().find(n => n.type === page.TutorChat), 'TutorChat not shown before open');
@@ -133,7 +134,7 @@ test('Chat with AI tutor button opens TutorChat; cancel preserves draft; onFinis
   assert.ok(!page.render().find(n => n.type === page.TutorChat), 'TutorChat closed after cancel');
   assert.equal(page.data.current.originalText, 'I worked on my serve today.', 'draft text preserved after cancel');
   // Re-open and finish with a generated draft.
-  page.render().find(n => n.type === 'button' && page.string(n) === 'Chat with your AI tutor').props.onClick();
+  await page.button(chatButtonLabel);
   const chat2 = page.render().find(n => n.type === page.TutorChat);
   const history = [{ role: 'tutor', content: "Hi! What's one moment from this lesson you'd like to talk through?" },
     { role: 'learner', content: 'I struggled with low serve placement.' }];
@@ -142,12 +143,12 @@ test('Chat with AI tutor button opens TutorChat; cancel preserves draft; onFinis
   assert.ok(page.data.current.originalText.includes('I struggled with low serve placement.'), 'draft updated with AI text');
   assert.equal(page.data.current.chatRoundCount, 1, 'round count stored');
   // Learner turns, replies, round count and unsent wording are restored together.
-  page.render().find(n => n.type === 'button' && page.string(n) === 'Chat with your AI tutor').props.onClick();
+  await page.button(chatButtonLabel);
   const chat3 = page.render().find(n => n.type === page.TutorChat);
   const nextHistory = [...history, { role: 'tutor', content: 'What did you notice?' }];
   chat3.props.onChange({ chatHistory: nextHistory, chatRoundCount: 2, chatComposer: 'unsent text' });
   chat3.props.onCancel();
-  await page.button('Chat with your AI tutor');
+  await page.button(chatButtonLabel);
   const resumed = page.render().find(n => n.type === page.TutorChat);
   assert.deepEqual(resumed.props.history, nextHistory);
   assert.equal(resumed.props.roundCount, 2);
@@ -156,14 +157,14 @@ test('Chat with AI tutor button opens TutorChat; cancel preserves draft; onFinis
   const chooseTime = lessonId => page.render().find(n => n.props.name === 'capture-lesson' && n.props.value === lessonId).props.onChange();
   resumed.props.onCancel();
   chooseTime('second');
-  await page.button('Chat with your AI tutor');
+  await page.button(chatButtonLabel);
   const otherSession = page.render().find(n => n.type === page.TutorChat);
   assert.deepEqual(otherSession.props.history, []);
   assert.equal(otherSession.props.composer, '');
   assert.equal(otherSession.props.roundCount, 0);
   otherSession.props.onCancel();
   chooseTime('first');
-  await page.button('Chat with your AI tutor');
+  await page.button(chatButtonLabel);
   const originalSession = page.render().find(n => n.type === page.TutorChat);
   assert.deepEqual(originalSession.props.history, nextHistory);
   assert.equal(originalSession.props.roundCount, 2);
