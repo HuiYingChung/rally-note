@@ -43,11 +43,12 @@ async function localDev(t) {
   return tmp;
 }
 
-function quotaDenied(status, wait) {
+function quotaDenied(status, wait, message) {
   return err => {
     const response = quotaErrorResponse(err);
     assert.equal(response?.status, status);
-    if (wait !== undefined) assert.equal(response.headers.get('Retry-After'), String(wait));
+    assert.equal(response.headers.get('Retry-After'), wait === undefined ? null : String(wait));
+    if (message) assert.equal(err.message, message);
     return true;
   };
 }
@@ -74,13 +75,14 @@ test('local minute and day quotas charge only dispatches, span restarts and reop
   let dispatched = 0;
   const operation = async () => { await checkProviderAvailability(); await reserveProviderAttempt(); dispatched++; };
   for (let i = 0; i < 20; i++) await operation();
-  await assert.rejects(operation, quotaDenied(429, 60));
+  await assert.rejects(operation, quotaDenied(429, 60, 'RallyNote’s AI is busy. Please try again in about 1 minute.'));
   assert.equal(dispatched, 20);
   // Re-importing opens a fresh SQLite connection, including when the server process restarts.
   delete require.cache[quotaPath];
   await assert.rejects(require(quotaPath).reserveProviderAttempt(), err => err.status === 429);
   for (let i = 0; i < 100; i++) { now = start + (i + 1) * minute; await operation(); }
-  await assert.rejects(operation, quotaDenied(429, (day - 100 * minute) / 1000));
+  await assert.rejects(operation, quotaDenied(429, (day - 100 * minute) / 1000,
+    'RallyNote’s AI is busy. Please try again in about 22 hours and 20 minutes.'));
   assert.equal(dispatched, 120);
   now = start + day;
   await operation();
@@ -186,7 +188,7 @@ test('fixture, disabled and invalid configurations do not access the store; miss
   await reserveProviderAttempt();
   process.env.APP_AI_MODE = 'live';
   process.env.RATE_PUBLIC_PER_MINUTE = '0';
-  await assert.rejects(reserveProviderAttempt(), quotaDenied(429));
+  await assert.rejects(reserveProviderAttempt(), quotaDenied(429, undefined, 'RallyNote isn’t accepting new AI requests right now.'));
   process.env.RATE_PUBLIC_PER_MINUTE = 'unknown';
   await assert.rejects(reserveProviderAttempt(), quotaDenied(503));
   process.env.RATE_PUBLIC_PER_MINUTE = '5';

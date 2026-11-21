@@ -468,6 +468,7 @@ async function chatTutor(p) {
   p.failNextRequest(reflectRoute, reflectError);
   await share(recovered);
   await p.shows(reflectError);
+  assert.equal(await p.evaluate(() => getComputedStyle(document.querySelector('.tutor-chat [role="alert"]')).color), 'rgb(117, 117, 117)');
   assert.equal(await p.evaluate(() => document.querySelector('[aria-label="AI tutor is typing"]') !== null), false);
   await replyAfter(() => p.click('Retry reply'), 1);
   assert.deepEqual((await transcript()).filter(m => m.role === 'learner').map(m => m.text), [recovered]);
@@ -496,7 +497,7 @@ async function manualSaveAtLimit(p) {
   await p.field('#capture-text', note);
   assert.deepEqual(p.apiRequests, []);
   await p.click('Generate AI summary');
-  await p.shows('The request limit has been reached');
+  await p.shows('RallyNote isn’t accepting new AI requests right now.');
   assert.deepEqual(p.apiResponses, [{ path: '/api/notes/summarize', status: 429 }]);
   assert.equal(await p.evaluate(() => document.querySelector('#capture-text').value), note);
 

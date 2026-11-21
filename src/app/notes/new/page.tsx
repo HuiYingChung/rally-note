@@ -281,9 +281,9 @@ export default function NewNotePage() {
 
     {lessonError && <div role="alert"><p className="field-error">{lessonError}</p>
       <button className="btn-link" type="button" onClick={() => setReload(v => v + 1)}>Retry loading lessons</button></div>}
-    {capture.warning && <p role="status">{capture.warning}</p>}
+    {capture.warning && <p className="error-text" role="status">{capture.warning}</p>}
     {[...new Set(missingLesson ? [LESSON_SELECTION_MESSAGE, ...errors] : errors)].map(message =>
-      <p key={message} role="alert" className={message === LESSON_SELECTION_MESSAGE ? 'field-error text-[#757575]' : 'field-error'}>
+      <p key={message} role="alert" className="field-error">
         {message}
       </p>)}
 

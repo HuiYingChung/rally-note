@@ -6,8 +6,10 @@ import { cachedLiveCall } from '@/lib/resultCache';
 import { getWatsonxConfig, watsonxChat, WatsonxError } from '@/lib/watsonx';
 
 const MAX_REPLY_LENGTH = 600;
+const REPLY_RECOVERY = 'Your answer is still in the chat. Select “Retry reply” or create a note from your answers.';
 const REFLECT_SYSTEM = `You are a badminton tutor helping a learner reflect in English on a recent lesson.
-Use one specific detail from their latest share and the preceding exchange. You may briefly reflect on it first.
+Learners may write in any language. Reply in English, using a detail from their latest share in the context of the conversation.
+If they ask for help, briefly address their question before asking your own. Do not repeat or translate their question.
 End with exactly one open-ended question about what they noticed, how they made a decision, or what they might try.
 Respect uncertainty and corrections. Do not supply the expected answer, diagnose a movement you did not see,
 or invent advice from a coach. Use at most ${MAX_REPLY_LENGTH} characters for the entire reply, including spaces
@@ -46,10 +48,10 @@ export async function POST(request: Request) {
     const reply = await cachedLiveCall(request, 'reflect', messages, async () => {
       const answer = await watsonxChat(messages, REFLECT_SYSTEM);
       if (answer.length > MAX_REPLY_LENGTH) {
-        throw new WatsonxError(`The tutor's reply exceeded the ${MAX_REPLY_LENGTH}-character limit.`);
+        throw new WatsonxError(`The tutor’s reply was too long to show. ${REPLY_RECOVERY}`);
       }
-      if (!/^[^?？]+\?$/u.test(answer)) {
-        throw new WatsonxError('The tutor could not return a single follow-up question.');
+      if (!/^[^?？]+[?？]$/u.test(answer)) {
+        throw new WatsonxError(`The tutor’s reply didn’t end with one clear follow-up question. ${REPLY_RECOVERY}`);
       }
       return answer;
     });

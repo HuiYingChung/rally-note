@@ -18,7 +18,7 @@ export default function Error({
   return (
     <main className="page-content recovery-screen">
       <h1 className="page-title">Something went wrong</h1>
-      <p>
+      <p className="error-text">
         RallyNote couldn’t display this page.
       </p>
       <button type="button" className="btn-primary" onClick={() => retryFailedPage(error, reset)}>

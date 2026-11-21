@@ -23,16 +23,23 @@ export async function requestPageAi<T>(path: string, input: object, signal: Abor
   const prior = previousFailure(key);
   if (prior && !retry) throw new Error(prior);
   signal.throwIfAborted();
+  let rememberedMessage: string | undefined;
   try {
     const response = await fetch(path, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal,
     });
     const data = await response.json();
-    if (!response.ok) throw new Error(data?.error?.message || 'The service is unavailable. Try again.');
+    if (!response.ok) {
+      // A relative wait from this response may already have elapsed when the page reopens.
+      if (response.status === 429 && response.headers.has('Retry-After')) {
+        rememberedMessage = 'RallyNote’s AI was busy the last time you tried. You can try again.';
+      }
+      throw new Error(data?.error?.message || 'The service is unavailable. Try again.');
+    }
     rememberFailure(key);
     return data;
   } catch (cause) {
-    if (!signal.aborted) rememberFailure(key, cause instanceof Error ? cause.message : 'The request failed. Try again.');
+    if (!signal.aborted) rememberFailure(key, rememberedMessage ?? (cause instanceof Error ? cause.message : 'The request failed. Try again.'));
     throw cause;
   }
 }

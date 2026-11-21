@@ -45,7 +45,7 @@ function Topic() {
     <h1 className="page-title">Learning Topic</h1>
     {!topic ? <p role="alert">Topic not found.</p> : <>
       <h2 className="section-title">{topic.title}</h2>
-      {error ? <div role="alert">Could not load these lesson notes.
+      {error ? <div role="alert"><span className="error-text">Could not load these lesson notes.</span>
         <button className="btn-secondary" onClick={() => setRevision(r => r + 1)}>Retry</button></div>
       : !data ? <p role="status">Loading lesson notes…</p> : <>
         <p className={styles.meta}>{rows.length} source {rows.length === 1 ? 'note' : 'notes'} for this topic</p>

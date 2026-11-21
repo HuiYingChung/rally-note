@@ -29,7 +29,8 @@ export async function postIbmJson(service: string, url: string, headers: Record<
   try {
     const response = await fetch(url, { method: 'POST', headers, body, signal, redirect: 'error', cache: 'no-store' });
     if (!response.ok) {
-      const retryable = response.status === 429 || response.status === 408 || response.status >= 500;
+      if (response.status === 429) throw new IbmServiceError('The AI service is busy. Please try again later.', true);
+      const retryable = response.status === 408 || response.status >= 500;
       throw new IbmServiceError(`${service} returned HTTP ${response.status}.`, retryable);
     }
     try {

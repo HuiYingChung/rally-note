@@ -94,7 +94,7 @@ function Brief() {
     <h1 className="page-title">Next Lesson Brief</h1>
     {error && <div role="alert"><p className="field-error">{error}</p><button className="btn-secondary" onClick={() => { retryRequested.current = true; setRevision(r => r + 1); }}>Retry</button></div>}
     {!data && !error && <p role="status">Loading your lesson…</p>}
-    {data && !available && <p>{target ? 'This lesson is no longer upcoming.' : 'Lesson not found.'}</p>}
+    {data && !available && (target ? <p>This lesson is no longer upcoming.</p> : <p role="alert">Lesson not found.</p>)}
     {available && target && <>
       <p className="meta">{formatDisplayDate(target.date)} · {formatDisplayTime(target.time)}</p>
       <p className="meta">{target.coach} · {target.location}</p>

@@ -166,7 +166,8 @@ test('reviewed candidates constrain concept matching and an empty brief needs no
 test('provider errors, invalid JSON and network errors are safe and never retried', async t => {
   const { calls, answers } = mockIBM(t);
   answers.chat = () => new Response('Private lesson note in upstream error', { status: 429 });
-  await assert.rejects(say, err => err instanceof wx.WatsonxError && err.retryable && !err.message.includes('Private'));
+  await assert.rejects(say, err => err instanceof wx.WatsonxError && err.retryable &&
+    err.message === 'The AI service is busy. Please try again later.');
   assert.equal(calls.chat.length, 1);
   answers.chat = () => { throw new Error('private network detail'); };
   await assert.rejects(say, err => err.retryable && !err.message.includes('private network detail'));

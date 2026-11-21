@@ -71,7 +71,7 @@ test('the tutor prompt and API allow a 600-character reply and reject a 601-char
   chat.mock.mockImplementation(async () => overLimit);
   const rejected = await post(reflect, body, randomUUID());
   assert.equal(rejected.status, 502);
-  assert.match(rejected.data.error.message, /600-character limit/);
+  assert.equal(rejected.data.error.message, 'The tutor’s reply was too long to show. Your answer is still in the chat. Select “Retry reply” or create a note from your answers.');
 });
 
 test('invalid model output is never cached; the same learner can retry the same inputs', async t => {
@@ -85,8 +85,11 @@ test('invalid model output is never cached; the same learner can retry the same 
     'x'.repeat(1001), 'I sent my lift too far.'];
   const chat = t.mock.method(watsonx, 'watsonxChat', async () => outputs.shift());
   const followUp = () => post(reflect, { history, roundCount: 0 }, cookie);
-  assert.equal((await followUp()).status, 502);
-  assert.equal((await followUp()).status, 502);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const rejected = await followUp();
+    assert.equal(rejected.status, 502);
+    assert.equal(rejected.data.error.message, 'The tutor’s reply didn’t end with one clear follow-up question. Your answer is still in the chat. Select “Retry reply” or create a note from your answers.');
+  }
   const validReply = await followUp();
   assert.deepEqual(validReply, { status: 200, data: { reply: 'What cue could help next time?' } });
   assert.deepEqual(await followUp(), validReply);
@@ -96,6 +99,22 @@ test('invalid model output is never cached; the same learner can retry the same 
   assert.deepEqual(validDraft, { status: 200, data: { draft: 'I sent my lift too far.' } });
   assert.deepEqual(await makeDraft(), validDraft);
   assert.equal(chat.mock.callCount(), 5);
+});
+
+test('a first-turn doubles question in Chinese accepts either final question mark and rejects two questions', async t => {
+  const body = { history: [greeting, learner('雙打輪轉的時候，我不知道什麼時候可以從後場去前場')], roundCount: 0 };
+  process.env.APP_AI_MODE = 'live';
+  t.after(() => { process.env.APP_AI_MODE = 'fixture'; });
+  t.mock.method(watsonx, 'getWatsonxConfig', () => ({}));
+  const stem = 'Before moving forward, where was your partner';
+  const chat = t.mock.method(watsonx, 'watsonxChat', async () => stem + '？');
+  for (const ending of ['？', '?']) {
+    const reply = stem + ending;
+    chat.mock.mockImplementation(async () => reply);
+    assert.deepEqual(await post(reflect, body), { status: 200, data: { reply } });
+  }
+  chat.mock.mockImplementation(async () => stem + '？ What happened next?');
+  assert.equal((await post(reflect, body)).status, 502);
 });
 
 test('live draft can retry a copied opening sentence and keeps a distinct learner correction', async t => {
