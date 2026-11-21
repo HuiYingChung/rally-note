@@ -304,7 +304,7 @@ async function scenarios(p) {
 async function chatTutor(p) {
   const reflectRoute = '/api/notes/reflect';
   const draftRoute = '/api/notes/chat-draft';
-  const chatButton = 'Chat with your AI tutor';
+  const chatButton = 'Chat with your AI tutor (optional)';
   const finishButton = 'Finish & create note';
   const composer = '#tutor-composer';
   const greeting = "Hi! What's one moment from this lesson you'd like to talk through?";

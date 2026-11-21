@@ -303,7 +303,7 @@ export default function NewNotePage() {
     </> : captureStep ? <div className="pilot-tutor">
       <button type="button" className="btn-secondary" aria-describedby="capture-chat-hint"
         onClick={openChat} disabled={saving || !lessonsReady}>
-        Chat with your AI tutor
+        Chat with your AI tutor (optional)
       </button>
       <p id="capture-chat-hint">Answer up to three follow-up questions, then turn your chat into a note you can edit.</p>
       {summaryError && <p className="field-error" role="alert">{summaryError}</p>}
