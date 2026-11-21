@@ -334,7 +334,7 @@ async function chatTutor(p) {
   }
   async function checkChatFinished() {
     await p.shows('Chat complete. Review your note before saving.');
-    assert.equal(await p.evaluate(names => [...document.querySelectorAll('button')].some(b => names.includes(b.textContent.trim())), [chatButton, 'Resume chat (optional)']), false);
+    assert.equal(await p.evaluate(names => [...document.querySelectorAll('button')].some(b => names.includes(b.textContent.trim())), [chatButton, 'Resume chat']), false);
   }
   async function finishDraft() {
     const from = p.apiResponses.length;
@@ -435,7 +435,7 @@ async function chatTutor(p) {
   await p.evaluate(() => { document.documentElement.dataset.beforeSmokeRefresh = 'yes'; });
   await p.call('Page.reload');
   await p.wait(() => document.documentElement && !document.documentElement.dataset.beforeSmokeRefresh && !!document.querySelector('#capture-text'));
-  await openChat('Resume chat (optional)');
+  await openChat('Resume chat');
   assert.deepEqual(await transcript(), beforeReload, 'restore exact learner and tutor text, with a single greeting');
   assert.equal(await p.evaluate(() => document.querySelector('#tutor-composer').value), turns[1]);
   assert.deepEqual(p.apiRequests.slice(fromRestore), [reflectRoute], 'restoring does not replay the request');
