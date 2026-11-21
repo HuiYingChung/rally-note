@@ -4,7 +4,7 @@ import { MAX_REFLECTION_ROUNDS, REFLECTION_GREETING, mergeLearnerContributions }
 import type { ChatMessage, WorkingState } from '@/lib/types';
 
 type ChatDraft = Pick<WorkingState, 'chatHistory' | 'chatRoundCount' | 'chatComposer'>;
-type Operation = 'reply' | 'draft';
+type Operation = 'reply' | 'draft' | 'answers';
 
 export interface TutorChatProps {
   existingText: string;
@@ -12,6 +12,7 @@ export interface TutorChatProps {
   roundCount: number;
   composer: string;
   onChange: (patch: Partial<ChatDraft>, dirty?: boolean) => void;
+  runChatFinish: (task: () => Promise<void>, signal: AbortSignal) => Promise<void>;
   onFinish: (draftText: string, history: ChatMessage[], roundCount: number) => void;
   onCancel: () => void;
   disabled?: boolean;
@@ -21,19 +22,19 @@ export interface TutorChatProps {
 const greeting: ChatMessage = { role: 'tutor', content: REFLECTION_GREETING };
 
 export default function TutorChat({
-  existingText, history, roundCount, composer, onChange, onFinish, onCancel,
+  existingText, history, roundCount, composer, onChange, runChatFinish, onFinish, onCancel,
   disabled = false, reducedMotion = false,
 }: TutorChatProps) {
   const startedWithComposer = useRef(!!composer);
   const [pending, setPending] = useState<Operation | null>(null);
   const [error, setError] = useState('');
-  const request = useRef<AbortController | null>(null);
+  const request = useRef<{ controller: AbortController; operation: Operation } | null>(null);
   const conversation = useRef<HTMLDivElement>(null);
   const showOpeningDots = !history.length && !reducedMotion && !startedWithComposer.current;
   const hasShare = history.some(message => message.role === 'learner');
   const lastWasLearner = history.at(-1)?.role === 'learner';
   const atLimit = roundCount >= MAX_REFLECTION_ROUNDS;
-  const busyDraft = pending === 'draft';
+  const busyDraft = pending === 'draft' || pending === 'answers';
   const canFinish = hasShare && !busyDraft && !disabled;
 
   // Keep the greeting first even when the learner sends before the animation ends.
@@ -49,7 +50,7 @@ export default function TutorChat({
   }, [history.length, showOpeningDots, onChange]);
 
   useEffect(() => () => {
-    request.current?.abort();
+    request.current?.controller.abort();
     request.current = null;
   }, []);
 
@@ -61,14 +62,21 @@ export default function TutorChat({
 
   async function submit(operation: Operation, turns: ChatMessage[]) {
     // Finish can supersede a pending reply. Discard that request's eventual result.
-    request.current?.abort();
+    if (request.current && request.current.operation !== 'reply') return;
+    request.current?.controller.abort();
     const controller = new AbortController();
-    request.current = controller;
+    request.current = { controller, operation };
     setPending(operation);
     setError('');
     const timer = window.setTimeout(() => controller.abort(), 30_000);
-    const drafting = operation === 'draft';
-    try {
+    const drafting = operation !== 'reply';
+    async function applyResult() {
+      if (controller.signal.aborted) return;
+      if (operation === 'answers') {
+        const parts = turns.filter(turn => turn.role === 'learner').map(turn => turn.content);
+        onFinish(mergeLearnerContributions(existingText, parts), turns, roundCount);
+        return;
+      }
       const response = await fetch(drafting ? '/api/notes/chat-draft' : '/api/notes/reflect', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -76,7 +84,7 @@ export default function TutorChat({
         body: JSON.stringify(drafting ? { history: turns, existingText } : { history: turns, roundCount }),
       });
       const result = await response.json().catch(() => null);
-      if (request.current !== controller) return;
+      if (request.current?.controller !== controller) return;
       if (controller.signal.aborted) throw new Error('Request timed out.');
       if (!response.ok) throw new Error(result?.error?.message || 'The service is unavailable.');
       const text = drafting ? result?.draft : result?.reply;
@@ -87,8 +95,12 @@ export default function TutorChat({
         // A reply only updates the conversation; the learner can keep typing in the meantime.
         onChange({ chatHistory: [...turns, { role: 'tutor', content: text }], chatRoundCount: roundCount + 1 });
       }
+    }
+    try {
+      if (drafting) await runChatFinish(applyResult, controller.signal);
+      else await applyResult();
     } catch (cause) {
-      if (request.current !== controller) return;
+      if (request.current?.controller !== controller) return;
       if (controller.signal.aborted) {
         setError(drafting ? 'Note creation timed out.' : 'Your tutor did not reply in time.');
       } else {
@@ -96,7 +108,7 @@ export default function TutorChat({
       }
     } finally {
       window.clearTimeout(timer);
-      if (request.current === controller) {
+      if (request.current?.controller === controller) {
         request.current = null;
         setPending(null);
       }
@@ -122,14 +134,8 @@ export default function TutorChat({
     if (canFinish) void submit('draft', turnsForNote());
   }
 
-  function useMyAnswers() {
-    const turns = turnsForNote();
-    const parts = turns.filter(turn => turn.role === 'learner').map(turn => turn.content);
-    onFinish(mergeLearnerContributions(existingText, parts), turns, roundCount);
-  }
-
   function cancel() {
-    request.current?.abort();
+    request.current?.controller.abort();
     request.current = null;
     onCancel();
   }
@@ -191,7 +197,7 @@ export default function TutorChat({
         {hasShare && <button type="button" className="btn-primary" onClick={finish} disabled={!canFinish}>
           {busyDraft ? 'Creating note…' : 'Finish & create note'}
         </button>}
-        {error && canFinish && <button type="button" className="btn-secondary" onClick={useMyAnswers}>
+        {error && canFinish && <button type="button" className="btn-secondary" onClick={() => void submit('answers', turnsForNote())}>
           Create editable note from my answers
         </button>}
         <button type="button" className="btn-secondary" onClick={cancel} disabled={disabled}>Cancel chat</button>

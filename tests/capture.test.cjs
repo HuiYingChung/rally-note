@@ -37,6 +37,9 @@ test('commit validates the current lesson, assigns topic IDs, keeps manual notes
   draft.originalText = 'A short serve. ' + 'x'.repeat(21000);
   draft.editedPracticeTopics = 'Private draft summary';
   draft.editedCoachReminders = 'Draft cue';
+  stores.workingState.set(draft.id, { ...draft, chatFinished: true });
+  await assert.rejects(() => commitCapturedNote(draft, false), /finished in another tab/);
+  assert.equal(stores.lessonNotes.size, 0);
   stores.workingState.set(draft.id, draft);
   const first = await commitCapturedNote(draft, false);
   const note = stores.lessonNotes.get(first);
@@ -45,13 +48,36 @@ test('commit validates the current lesson, assigns topic IDs, keeps manual notes
   assert.equal(note.originalText, draft.originalText);
   assert.ok(note.topicIds.includes('topic-shortserve'));
   assert.equal(stores.workingState.size, 0);
-  assert.equal(await commitCapturedNote(draft, false), first);
+  assert.equal(await commitCapturedNote({ ...draft, originalText: 'Stale text from another tab.' }, false), first);
+  assert.equal(stores.lessonNotes.get(first).originalText, draft.originalText);
   assert.equal(stores.lessonNotes.size, 1);
   await commitCapturedNote({ ...draft, id: 'capture-second' }, true);
   assert.equal(stores.lessonNotes.size, 2);
   stores.lessons.set('first', { ...lesson, status: 'cancelled' });
   await assert.rejects(() => commitCapturedNote({ ...draft, id: 'capture-invalid' }, false), /Choose a lesson/);
   assert.equal(stores.lessonNotes.size, 2);
+});
+
+test('a stale autosave cannot replace a completed tutor draft or revive a saved note', async t => {
+  const unfinished = newCaptureDraft('capture-multi-tab', 'first', '/notes');
+  const finished = { ...unfinished, chatFinished: true, originalText: 'My finished note' };
+  const db = require('./memory-database.cjs').database({ workingState: [], lessonNotes: [] });
+  t.mock.method(require('idb'), 'openDB', async () => db);
+  const file = require.resolve('../src/lib/db');
+  delete require.cache[file];
+  t.after(() => { delete require.cache[file]; });
+  const { saveWorkingState } = require(file);
+  const [, recovered] = await Promise.all([saveWorkingState(finished), saveWorkingState(unfinished)]);
+  assert.deepEqual(recovered, finished);
+  assert.deepEqual(db.state.workingState.get(unfinished.id), finished);
+
+  const edited = { ...finished, originalText: 'Edited after finishing' };
+  await saveWorkingState(edited);
+  assert.deepEqual(db.state.workingState.get(edited.id), edited);
+  db.state.workingState.delete(edited.id);
+  db.state.lessonNotes.set('note-multi-tab', { id: 'note-multi-tab', originalText: edited.originalText });
+  assert.equal(await saveWorkingState(unfinished), 'saved');
+  assert.equal(db.state.workingState.size, 0);
 });
 
 // Exercise the actual page handlers with controlled storage and delayed service responses.
@@ -83,7 +109,7 @@ function capturePage(initial, { fetcher, commit } = {}) {
       discard: async route => left.push(route)
     }) },
     '@/lib/db': { getAllLessons: async () => [lesson, { ...lesson, id: 'second', time: '18:00' }], getLesson: async id => id === 'first' ? lesson : undefined },
-    '@/lib/captureStorage': { CaptureLessonChanged: class extends Error {}, commitCapturedNote: commit || (async () => 'saved') }
+    '@/lib/captureStorage': { CaptureDraftChanged: class extends Error {}, CaptureLessonChanged: class extends Error {}, commitCapturedNote: commit || (async () => 'saved') }
   };
   const oldLoad = Module._load;
   const file = require.resolve('../src/app/notes/new/page.tsx');
@@ -112,7 +138,7 @@ function capturePage(initial, { fetcher, commit } = {}) {
   return { data, left, render, button, input, string, TutorChat, DatePicker, fetcher };
 }
 
-test('Chat with AI tutor button opens TutorChat; cancel preserves draft; onFinish merges text', async () => {
+test('unfinished tutor chats resume per lesson; finishing closes chat for the whole editable note', async () => {
   const draft = newCaptureDraft('capture-test1234', 'first', '/lessons/first');
   draft.originalText = 'I worked on my serve today.';
   const page = capturePage(draft);
@@ -129,31 +155,22 @@ test('Chat with AI tutor button opens TutorChat; cancel preserves draft; onFinis
   assert.ok(chat, 'TutorChat shown after open');
   // Existing text passed as existingText prop.
   assert.equal(chat.props.existingText, 'I worked on my serve today.');
-  // Cancel closes and preserves draft.
+  const history = [
+    { role: 'tutor', content: "Hi! What's one moment from this lesson you'd like to talk through?" },
+    { role: 'learner', content: 'I struggled with low serve placement.' },
+    { role: 'tutor', content: 'What did you notice?' },
+  ];
+  chat.props.onChange({ chatHistory: history, chatRoundCount: 1, chatComposer: 'unsent text' });
+  // Cancel closes and preserves both the existing note and unfinished chat.
   chat.props.onCancel();
   assert.ok(!page.render().find(n => n.type === page.TutorChat), 'TutorChat closed after cancel');
   assert.equal(page.data.current.originalText, 'I worked on my serve today.', 'draft text preserved after cancel');
-  // Re-open and finish with a generated draft.
-  await page.button(chatButtonLabel);
-  const chat2 = page.render().find(n => n.type === page.TutorChat);
-  const history = [{ role: 'tutor', content: "Hi! What's one moment from this lesson you'd like to talk through?" },
-    { role: 'learner', content: 'I struggled with low serve placement.' }];
-  chat2.props.onFinish('I struggled with low serve placement.', history, 1);
-  assert.ok(!page.render().find(n => n.type === page.TutorChat), 'TutorChat closed after finish');
-  assert.ok(page.data.current.originalText.includes('I struggled with low serve placement.'), 'draft updated with AI text');
-  assert.equal(page.data.current.chatRoundCount, 1, 'round count stored');
-  // Learner turns, replies, round count and unsent wording are restored together.
-  await page.button(chatButtonLabel);
-  const chat3 = page.render().find(n => n.type === page.TutorChat);
-  const nextHistory = [...history, { role: 'tutor', content: 'What did you notice?' }];
-  chat3.props.onChange({ chatHistory: nextHistory, chatRoundCount: 2, chatComposer: 'unsent text' });
-  chat3.props.onCancel();
   await page.button(chatButtonLabel);
   const resumed = page.render().find(n => n.type === page.TutorChat);
-  assert.deepEqual(resumed.props.history, nextHistory);
-  assert.equal(resumed.props.roundCount, 2);
+  assert.deepEqual(resumed.props.history, history);
+  assert.equal(resumed.props.roundCount, 1);
   assert.equal(resumed.props.composer, 'unsent text');
-  assert.equal(chat3.props.reducedMotion, false, 'reducedMotion prop forwarded');
+  assert.equal(resumed.props.reducedMotion, false, 'reducedMotion prop forwarded');
   const chooseTime = lessonId => page.render().find(n => n.props.name === 'capture-lesson' && n.props.value === lessonId).props.onChange();
   resumed.props.onCancel();
   chooseTime('second');
@@ -166,9 +183,34 @@ test('Chat with AI tutor button opens TutorChat; cancel preserves draft; onFinis
   chooseTime('first');
   await page.button(chatButtonLabel);
   const originalSession = page.render().find(n => n.type === page.TutorChat);
-  assert.deepEqual(originalSession.props.history, nextHistory);
-  assert.equal(originalSession.props.roundCount, 2);
+  assert.deepEqual(originalSession.props.history, history);
+  assert.equal(originalSession.props.roundCount, 1);
   assert.equal(originalSession.props.composer, 'unsent text');
+
+  const generated = 'My low serves landed wide. Next lesson I want to practise aiming closer to the line.';
+  originalSession.props.onFinish(generated, history, 1);
+  const hasChatEntry = editor => editor.render().some(n => n.type === 'button' && editor.string(n) === chatButtonLabel);
+  assert.equal(page.data.current.originalText, generated);
+  assert.equal(page.data.current.chatFinished, true);
+  assert.equal(hasChatEntry(page), false);
+  chatButton.props.onClick(); // A reference held before Finish must also respect the completion guard.
+  assert.ok(!page.render().some(n => n.type === page.TutorChat));
+  chooseTime('second');
+  assert.equal(hasChatEntry(page), false, 'a different lesson cannot reopen a finished note');
+  chooseTime('first');
+  assert.equal(hasChatEntry(page), false);
+
+  let savedText;
+  const restored = capturePage(structuredClone(page.data.current), {
+    commit: async current => { savedText = captureOriginal(current); return 'saved'; }
+  });
+  restored.render(); await tick();
+  assert.equal(hasChatEntry(restored), false);
+  const edited = generated + ' I will slow the swing down.';
+  restored.input('capture-text', edited);
+  assert.equal(hasChatEntry(restored), false);
+  await restored.button('Save note');
+  assert.equal(savedText, edited);
 });
 
 test('restored written and transcribed words can be edited and saved in the standard note field', async () => {
@@ -179,7 +221,7 @@ test('restored written and transcribed words can be edited and saved in the stan
   page.render(); await tick();
   assert.equal(page.render().find(n => n.props.id === 'capture-text').props.value, draft.originalText);
   page.input('capture-text', draft.originalText + ' Edited.');
-  await page.button('Save without AI summary');
+  await page.button('Save note');
   assert.equal(savedText, 'Written.\n\nTranscribed voice. Edited.');
   assert.deepEqual(page.left, ['/notes/saved?from=%2Flessons%2Ffirst']);
 });
@@ -201,11 +243,11 @@ test('editing during a pending summary drops late data; failed save retains the 
   await pending;
   assert.equal(page.data.current.step, 'capture');
   assert.equal(page.data.current.editedPracticeTopics, '');
-  await page.button('Save without AI summary');
+  await page.button('Save note');
   assert.ok(page.render().some(n => page.string(n).includes('Retry saving.')));
   assert.equal(page.data.current.originalText, 'A different practice');
   fail = false;
-  await page.button('Save without AI summary');
+  await page.button('Save note');
   assert.deepEqual(page.left, ['/notes/saved?from=%2Fnotes']);
 });
 
@@ -231,7 +273,8 @@ test('browser Back offers a dirty draft; refresh migrates a legacy transcript; d
     Object.defineProperty(global, k, { configurable: true, value: v });
     t.after(() => { if (previous) Object.defineProperty(global, k, previous); else delete global[k]; });
   }
-  const db = { getWorkingState: async k => persisted.get(k), saveWorkingState: async d => persisted.set(d.id, d), deleteWorkingState: async k => {
+  const db = { getNote: async () => undefined, getWorkingState: async k => persisted.get(k),
+    saveWorkingState: async d => { persisted.set(d.id, d); }, deleteWorkingState: async k => {
     if (discardFails) throw Error('storage unavailable'); persisted.delete(k);
   } };
   function mount() {

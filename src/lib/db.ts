@@ -1,5 +1,6 @@
 import { openDB, DBSchema, IDBPDatabase } from 'idb';
 import { effectiveLessonStatus, now } from './clock';
+import { captureNoteId } from './noteCapture';
 import type {
   Lesson,
   LessonNote,
@@ -339,9 +340,20 @@ export async function getWorkingState(id: string): Promise<WorkingState | undefi
   return db.get('workingState', id);
 }
 
-export async function saveWorkingState(ws: WorkingState): Promise<void> {
+// An unfinished copy in another tab must not replace a generated draft or revive a saved note.
+export async function saveWorkingState(ws: WorkingState): Promise<WorkingState | 'saved' | undefined> {
   const db = await getDB();
-  await db.put('workingState', ws);
+  const tx = db.transaction(['workingState', 'lessonNotes'], 'readwrite');
+  const store = tx.objectStore('workingState');
+  const [saved, previous] = await Promise.all([
+    tx.objectStore('lessonNotes').getKey(captureNoteId(ws.id)), store.get(ws.id),
+  ]);
+  if (saved !== undefined || (previous?.chatFinished && !ws.chatFinished)) {
+    await tx.done;
+    return saved !== undefined ? 'saved' : previous;
+  }
+  await store.put(ws);
+  await tx.done;
 }
 
 export async function deleteWorkingState(id: string): Promise<void> {

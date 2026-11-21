@@ -1,11 +1,16 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { deleteWorkingState, getWorkingState, saveWorkingState } from '@/lib/db';
-import { captureOriginal, captureOrigin, newCaptureDraft, type CaptureDraft } from '@/lib/noteCapture';
-import { safeReturn } from '@/lib/navigation';
+import { deleteWorkingState, getNote, getWorkingState, saveWorkingState } from '@/lib/db';
+import { captureNoteId, captureOriginal, captureOrigin, newCaptureDraft, type CaptureDraft } from '@/lib/noteCapture';
+import { safeReturn, withReturn } from '@/lib/navigation';
+import type { WorkingState } from '@/lib/types';
 
 type BackHandler = (target?: string) => void;
+
+function rememberDraft(draft: CaptureDraft) {
+  try { sessionStorage.setItem(draft.id, JSON.stringify(draft)); } catch { /* IndexedDB is the fallback. */ }
+}
 
 export function useNoteCaptureDraft(onBack: BackHandler) {
   const router = useRouter();
@@ -19,6 +24,41 @@ export function useNoteCaptureDraft(onBack: BackHandler) {
   const destination = useRef('');
   const navigate = useRef(router);
   navigate.current = router;
+  const finishedChannel = useRef<BroadcastChannel | null>(null);
+
+  const leave = useCallback((target: string) => {
+    leaving.current = true;
+    destination.current = target;
+    if (data.current) { try { sessionStorage.removeItem(data.current.id); } catch { /* No session copy. */ } }
+    if (history.state?.captureKey === data.current?.id && history.state?.captureMark === 'guard') history.back();
+    else navigate.current.replace(target);
+  }, []);
+
+  const adoptCompleted = useCallback((stored: WorkingState | 'saved') => {
+    const current = data.current;
+    if (!current || leaving.current) return;
+    if (stored === 'saved') {
+      leave(withReturn('/notes/' + captureNoteId(current.id), current.entryContext));
+    } else if (stored.id === current.id && stored.chatFinished && !current.chatFinished) {
+      const completed = { ...stored, dirty: true };
+      data.current = completed;
+      setDraft(completed);
+      rememberDraft(completed);
+    }
+  }, [leave]);
+
+  const checkCompletion = useCallback(async (id: string) => {
+    try {
+      const stored = await getWorkingState(id);
+      const alreadySaved = !stored && await getNote(captureNoteId(id));
+      if (leaving.current || data.current?.id !== id) return true;
+      if (alreadySaved) adoptCompleted('saved');
+      else if (stored?.chatFinished) adoptCompleted(stored);
+    } catch {
+      setWarning('Local draft storage is unavailable. Keep this page open while editing.');
+    }
+    return leaving.current || data.current?.id !== id || !!data.current.chatFinished;
+  }, [adoptCompleted]);
 
   useEffect(() => {
     let active = true;
@@ -34,11 +74,16 @@ export function useNoteCaptureDraft(onBack: BackHandler) {
       let restored: CaptureDraft | null = null;
       if (key && /^capture-[a-zA-Z0-9-]{8,80}$/.test(key)) {
         try { restored = JSON.parse(sessionStorage.getItem(key) || 'null'); } catch { /* IndexedDB is the fallback. */ }
-        if (!restored) {
-          try { restored = await getWorkingState(key) as CaptureDraft | null; }
-          catch { if (active) setWarning('Local draft storage is unavailable. Keep this page open while editing.'); }
-        }
         if (restored?.id !== key || typeof restored.originalText !== 'string') restored = null;
+        try {
+          const stored = await getWorkingState(key) as CaptureDraft | undefined;
+          if (!stored && await getNote(captureNoteId(key))) {
+            if (active) navigate.current.replace(withReturn('/notes/' + captureNoteId(key), safeReturn(restored?.entryContext ?? url.searchParams.get('from'), '/notes')));
+            return;
+          }
+          if (stored?.id === key && typeof stored.originalText === 'string' &&
+              (!restored || (stored.chatFinished && !restored.chatFinished))) restored = stored;
+        } catch { if (active) setWarning('Local draft storage is unavailable. Keep this page open while editing.'); }
       }
       if (!active) return;
       const lessonId = url.searchParams.get('lessonId') || '';
@@ -87,34 +132,57 @@ export function useNoteCaptureDraft(onBack: BackHandler) {
     window.addEventListener('popstate', pop, true);
     document.addEventListener('click', links, true);
     window.addEventListener('beforeunload', unload);
+    if (typeof window.BroadcastChannel === 'function') {
+      const channel = new BroadcastChannel('rallynote-finished-tutor');
+      finishedChannel.current = channel;
+      channel.onmessage = event => {
+        const current = data.current;
+        if (current && current.id === event.data && !current.chatFinished) {
+          void checkCompletion(current.id);
+        }
+      };
+    }
     void load();
     return () => {
       active = false;
       window.removeEventListener('popstate', pop, true);
       document.removeEventListener('click', links, true);
       window.removeEventListener('beforeunload', unload);
+      finishedChannel.current?.close();
+      finishedChannel.current = null;
     };
-  }, []);
+  }, [checkCompletion]);
 
   const update = useCallback((patch: Partial<CaptureDraft>, dirty = true) => {
     if (!data.current || leaving.current) return;
+    const finishedNow = !!patch.chatFinished && !data.current.chatFinished;
     const next = { ...data.current, ...patch, dirty: data.current.dirty || dirty };
     data.current = next;
     setDraft(next);
     if (!next.dirty) return;
-    try { sessionStorage.setItem(next.id, JSON.stringify(next)); } catch { /* Durable autosave is attempted below. */ }
-    writes.current = writes.current.then(() => saveWorkingState(next)).catch(() => {
+    rememberDraft(next);
+    writes.current = writes.current.then(async () => {
+      const completed = await saveWorkingState(next);
+      if (completed) adoptCompleted(completed);
+      else if (finishedNow) finishedChannel.current?.postMessage(next.id);
+    }).catch(() => {
       setWarning('Your draft could not be backed up locally. Keep this page open and retry saving.');
     });
-  }, []);
+  }, [adoptCompleted]);
 
-  const leave = useCallback((target: string) => {
-    leaving.current = true;
-    destination.current = target;
-    if (data.current) { try { sessionStorage.removeItem(data.current.id); } catch { /* No session copy. */ } }
-    if (history.state?.captureKey === data.current?.id && history.state?.captureMark === 'guard') history.back();
-    else navigate.current.replace(target);
-  }, []);
+  const runChatFinish = useCallback(async (task: () => Promise<void>, signal?: AbortSignal) => {
+    const current = data.current;
+    if (!current || current.chatFinished || leaving.current || signal?.aborted) return;
+    const finish = async () => {
+      await writes.current;
+      if (await checkCompletion(current.id) || signal?.aborted) return;
+      await task();
+      // Release the lock only after the generated text and completion flag have reached IndexedDB.
+      await writes.current;
+    };
+    if (navigator.locks) await navigator.locks.request('rallynote-tutor:' + current.id, { signal }, finish);
+    else await finish();
+  }, [checkCompletion]);
 
   const discard = useCallback(async (target: string) => {
     const current = data.current;
@@ -124,5 +192,5 @@ export function useNoteCaptureDraft(onBack: BackHandler) {
     leave(target);
   }, [leave]);
 
-  return { draft, data, update, writes, discard, leave, warning };
+  return { draft, data, update, writes, discard, leave, warning, runChatFinish };
 }

@@ -9,7 +9,7 @@ import { formatDisplayDate, formatDisplayTime } from '@/lib/clock';
 import { withReturn } from '@/lib/navigation';
 import { MAX_NOTE_CHARS } from '@/lib/captureLimits';
 import { canCapture, captureErrors, captureOriginal, LESSON_SELECTION_MESSAGE, readSummary, type CaptureDraft } from '@/lib/noteCapture';
-import { CaptureLessonChanged, commitCapturedNote } from '@/lib/captureStorage';
+import { CaptureDraftChanged, CaptureLessonChanged, commitCapturedNote } from '@/lib/captureStorage';
 import type { ChatMessage, Lesson } from '@/lib/types';
 import styles from '../note-layout.module.css';
 
@@ -102,7 +102,7 @@ export default function NewNotePage() {
     if (!current || lock.current) return;
     invalidateRequests();
     if (discardTarget) { setDiscardTarget(''); return; }
-    if (chatOpen) { setChatOpen(false); return; }
+    if (chatOpen && !current.chatFinished) { setChatOpen(false); return; }
     const destination = target || current.entryContext;
     if (current.dirty) { setDiscardError(''); setDiscardTarget(destination); }
     else capture.leave(destination);
@@ -175,6 +175,8 @@ export default function NewNotePage() {
       if (err instanceof CaptureLessonChanged) {
         setErrors([LESSON_SELECTION_MESSAGE]);
         setReload(n => n + 1);
+      } else if (err instanceof CaptureDraftChanged) {
+        setErrors([err.message]);
       } else setErrors(['Your note could not be saved on this device. Your draft is still open. Retry saving.']);
       lock.current = false;
       setSaving(false);
@@ -185,7 +187,7 @@ export default function NewNotePage() {
     if (lock.current) return;
     // Validate lesson only (no note content required to open chat).
     const current = capture.data.current;
-    if (!current) return;
+    if (!current || current.chatFinished) return;
     const lesson = lessons.find(l => l.id === current.chosenLessonId);
     if (!canCapture(lesson)) {
       setErrors([LESSON_SELECTION_MESSAGE]);
@@ -197,8 +199,9 @@ export default function NewNotePage() {
   }
 
   function handleChatFinish(draftText: string, history: ChatMessage[], roundCount: number) {
+    if (!capture.data.current || capture.data.current.chatFinished) return;
     // Both draft paths receive the existing note. Reappending it here would repeat the learner's text.
-    capture.update({ originalText: draftText, chatHistory: history, chatRoundCount: roundCount, chatComposer: '' });
+    capture.update({ originalText: draftText, chatFinished: true, chatHistory: history, chatRoundCount: roundCount, chatComposer: '' });
     setChatOpen(false);
   }
 
@@ -228,7 +231,7 @@ export default function NewNotePage() {
   const captureStep = draft.step === 'capture';
 
   // Chat view — open inside the existing capture layout.
-  if (chatOpen && captureStep) return <main className="page-content pilot-screen pilot-capture">
+  if (chatOpen && captureStep && !draft.chatFinished) return <main className="page-content pilot-screen pilot-capture">
     <header className="pilot-masthead">
       <PilotWordmark />
       <button type="button" className="pilot-cancel" onClick={handleChatCancel} disabled={saving}>Back to note</button>
@@ -240,6 +243,7 @@ export default function NewNotePage() {
       roundCount={draft.chatRoundCount ?? 0}
       composer={draft.chatComposer ?? ''}
       onChange={capture.update}
+      runChatFinish={capture.runChatFinish}
       onFinish={handleChatFinish}
       onCancel={handleChatCancel}
       disabled={saving}
@@ -248,7 +252,7 @@ export default function NewNotePage() {
   </main>;
 
   const manualSave = <button type="button" className="btn-primary" disabled={saving || !lessonsReady} onClick={save}>
-    {saving ? 'Saving…' : 'Save without AI summary'}</button>;
+    {saving ? 'Saving…' : 'Save note'}</button>;
   const generateSummary = <button type="button" className="btn-secondary" disabled={summaryPending || saving || !lessonsReady} onClick={summarize}>
     {summaryPending ? 'Generating…' : 'Generate AI summary'}</button>;
 
@@ -301,11 +305,13 @@ export default function NewNotePage() {
         <textarea id="capture-reminders" rows={3} value={draft.editedCoachReminders} disabled={fieldsDisabled}
           onChange={e => change({ editedCoachReminders: e.target.value })} /></div>
     </> : captureStep ? <div className="pilot-tutor">
-      <button type="button" className="btn-secondary" aria-describedby="capture-chat-hint"
-        onClick={openChat} disabled={saving || !lessonsReady}>
-        Chat with your AI tutor (optional)
-      </button>
-      <p id="capture-chat-hint">Answer up to three follow-up questions, then turn your chat into a note you can edit.</p>
+      {draft.chatFinished ? <p role="status">Chat complete. Review your note before saving.</p> : <>
+        <button type="button" className="btn-secondary" aria-describedby="capture-chat-hint"
+          onClick={openChat} disabled={saving || !lessonsReady}>
+          Chat with your AI tutor (optional)
+        </button>
+        <p id="capture-chat-hint">Answer up to three follow-up questions, then turn your chat into a note you can edit.</p>
+      </>}
       {summaryError && <p className="field-error" role="alert">{summaryError}</p>}
     </div> : <>
       {summaryError && <p className="field-error" role="alert">{summaryError}</p>}

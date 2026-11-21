@@ -173,7 +173,7 @@ async function scenarios(p) {
     await p.go('/lessons/' + session);
     await p.click('Add lesson note');
     await p.field('#capture-text', wording);
-    await p.click('Save without AI summary');
+    await p.click('Save note');
     await p.wait(() => location.pathname.startsWith('/notes/') && location.pathname !== '/notes/new' && Boolean(document.querySelector('.page-title')));
     await p.shows(wording);
     await p.click('Edit');
@@ -332,10 +332,15 @@ async function chatTutor(p) {
     await p.field(composer, text);
     await p.click('Send');
   }
+  async function checkChatFinished() {
+    await p.shows('Chat complete. Review your note before saving.');
+    assert.equal(await p.evaluate(name => [...document.querySelectorAll('button')].some(b => b.textContent.trim() === name), chatButton), false);
+  }
   async function finishDraft() {
     const from = p.apiResponses.length;
     await p.click(finishButton);
     await p.wait(() => !!document.querySelector('#capture-text'));
+    await checkChatFinished();
     assert.deepEqual(p.apiResponses.slice(from).filter(r => r.path === draftRoute),
       [{ path: draftRoute, status: 200 }]);
     return p.evaluate(() => document.querySelector('#capture-text').value);
@@ -349,7 +354,7 @@ async function chatTutor(p) {
   await p.shows(chatButton);
   await p.shows('Answer up to three follow-up questions');
   await p.field('#capture-text', 'Morning return practice direct save');
-  await p.click('Save without AI summary');
+  await p.click('Save note');
   await p.shows('Morning return practice direct save');
   await p.wait(() => location.pathname.startsWith('/notes/') && location.pathname !== '/notes/new');
   assert.deepEqual(p.apiRequests.slice(requestStart), []);
@@ -394,7 +399,14 @@ async function chatTutor(p) {
   assert.equal(earlyDraft.split(original).length - 1, 1, 'retain the overlapping original sentence once');
   assert.ok(earlyDraft.includes('on my forehand') && earlyDraft.includes(earlyAnswer), 'include expanded note and unsent words');
   await p.field('#capture-text', earlyDraft + ' (edited)');
-  await p.click('Save without AI summary');
+  const callsAfterFinish = p.apiRequests.length;
+  await p.evaluate(() => { document.documentElement.dataset.beforeSmokeRefresh = 'yes'; });
+  await p.call('Page.reload');
+  await p.wait(() => document.documentElement && !document.documentElement.dataset.beforeSmokeRefresh && !!document.querySelector('#capture-text'));
+  await checkChatFinished();
+  assert.equal(await p.evaluate(() => document.querySelector('#capture-text').value), earlyDraft + ' (edited)');
+  assert.equal(p.apiRequests.length, callsAfterFinish, 'a finished draft restores without another AI request');
+  await p.click('Save note');
   await p.shows(earlyDraft.split(/\s+/).at(-1) + ' (edited)');
   console.log('PASS early Finish includes unsent words and the expanded original once; reduced-motion pending status and editing work');
 
@@ -440,7 +452,7 @@ async function chatTutor(p) {
   for (const tutor of tutorTurns) assert.ok(!fullDraft.includes(tutor.text), 'exclude tutor wording from the saved note');
   assert.deepEqual(p.apiRequests.slice(fromRestore), [reflectRoute, reflectRoute, reflectRoute, draftRoute],
     'resume with the existing round count; final answer makes no fourth request');
-  await p.click('Save without AI summary');
+  await p.click('Save note');
   await p.wait(() => location.pathname.startsWith('/notes/') && location.pathname !== '/notes/new');
   await p.shows(finalAnswer);
   console.log('PASS three follow-ups across refresh; the final answer reaches the saved note with no fourth request');
@@ -468,6 +480,7 @@ async function chatTutor(p) {
   await p.shows(draftError);
   await p.click('Create editable note from my answers');
   await p.wait(() => !!document.querySelector('#capture-text'));
+  await checkChatFinished();
   const manualNote = await p.evaluate(() => document.querySelector('#capture-text').value);
   for (const text of [recovered, later, unsent]) assert.equal(manualNote.split(text).length - 1, 1, text);
   assert.deepEqual(p.apiRequests.slice(fromFailure), [reflectRoute, reflectRoute, reflectRoute, draftRoute]);
@@ -488,7 +501,7 @@ async function manualSaveAtLimit(p) {
   assert.equal(await p.evaluate(() => document.querySelector('#capture-text').value), note);
 
   await p.field('#capture-text', revision);
-  await p.click('Save without AI summary');
+  await p.click('Save note');
   await p.wait(() => location.pathname.startsWith('/notes/') && location.pathname !== '/notes/new');
   await p.shows(revision);
   const saved = await p.href();
