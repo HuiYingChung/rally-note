@@ -379,13 +379,22 @@ async function dateNotesAndAnswers(p) {
   await p.field('input[type="search"]', 'yellow ribbon');
   await p.wait(path => {
     const matches = [...document.querySelectorAll('a.note-row')];
-    if (matches.length !== 1 || matches[0].pathname !== path) return false;
-    matches[0].click();
-    return true;
+    return matches.length === 1 && matches[0].pathname === path;
   }, linkedPath);
+  const visibleUrls = () => p.evaluate(() => [location.href, ...[...document.querySelectorAll('a')].map(a => a.href)]);
+  assert.ok((await visibleUrls()).every(url => !/yellow|ribbon/i.test(url)), 'keep the search term out of the address and return links');
+  await p.evaluate(() => document.querySelector('a.note-row').click());
   await p.shows(question);
   await p.shows(answer);
-  console.log('PASS saved coach answer survives reload, ties to the selected lesson note, and finds that note by keyword');
+  assert.ok((await visibleUrls()).every(url => !/yellow|ribbon/i.test(url)));
+  await p.click('Back to Notes');
+  await p.wait(path => document.querySelector('#notes-search')?.value === 'yellow ribbon' &&
+    document.querySelectorAll('a.note-row').length === 1 && document.querySelector('a.note-row').pathname === path, linkedPath);
+  await p.click('Calendar');
+  await p.shows('Next lesson');
+  await p.click('Notes');
+  await p.wait(() => document.querySelector('#notes-search')?.value === '' && document.querySelectorAll('a.note-row').length > 1);
+  console.log('PASS tied coach answers are searchable; Back restores the private search and a fresh Notes visit clears it');
 }
 
 async function teachingCardsFromMixedLanguageNotes(p) {
