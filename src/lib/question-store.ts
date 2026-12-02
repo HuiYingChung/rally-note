@@ -1,6 +1,6 @@
 import { getDB } from './db';
 import { lessonStartMs, nowMs } from './clock';
-import type { CoachQuestion, Lesson, QuestionStatus } from './types';
+import type { CoachQuestion, Lesson, LessonNote, NoteQuestionLink, QuestionStatus } from './types';
 
 interface SavedQuestion extends CoachQuestion {
   visibilityRevision?: string;
@@ -65,8 +65,9 @@ export async function saveCoachQuestion(input: QuestionDraft, at = nowMs()): Pro
     question.updatedAt = at;
   }
   await questions.put(question);
-  if (input.sourceNoteId) {
-    await tx.objectStore('noteQuestionLinks').put({
+  const links = tx.objectStore('noteQuestionLinks');
+  if (input.sourceNoteId && !await links.get([input.sourceNoteId, question.id])) {
+    await links.add({
       noteId: input.sourceNoteId, questionId: question.id, wording: question.wording, status: question.status,
     });
   }
@@ -80,16 +81,103 @@ export async function listQuestionsForNote(sourceNoteId?: string) {
   const tx = db.transaction(['coachQuestions', 'noteQuestionLinks', 'lessonNotes', 'lessons']);
   const [questions, links, notes, lessons] = await Promise.all([
     tx.objectStore('coachQuestions').getAll(),
-    sourceNoteId ? tx.objectStore('noteQuestionLinks').index('by-note').getAll(sourceNoteId) : [],
+    tx.objectStore('noteQuestionLinks').getAll(),
     tx.objectStore('lessonNotes').getAll(), tx.objectStore('lessons').getAll(),
   ]);
   await tx.done;
-  const scopedIds = new Set(links.map(link => link.questionId));
+  const scopedIds = new Set(links.filter(link => link.noteId === sourceNoteId).map(link => link.questionId));
   const byNote = new Map(notes.map(n => [n.id, n.lessonId]));
   const byLesson = new Map(lessons.map(l => [l.id, l]));
+  const ties = new Map<string, { noteId: string; lesson: Lesson }[]>();
+  for (const link of links) {
+    const lesson = byLesson.get(byNote.get(link.noteId) || '');
+    if (!link.answer || !lesson) continue;
+    const existing = ties.get(link.questionId) || [];
+    existing.push({ noteId: link.noteId, lesson });
+    ties.set(link.questionId, existing);
+  }
   return questions.filter(q => q.listVisible && (!sourceNoteId || scopedIds.has(q.id) || q.sourceNoteId === sourceNoteId))
     .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
-    .map(q => ({ ...q, sourceLesson: byLesson.get(byNote.get(q.sourceNoteId || '') || '') }));
+    .map(q => ({ ...q, sourceLesson: byLesson.get(byNote.get(q.sourceNoteId || '') || ''), ties: ties.get(q.id) || [] }));
+}
+
+export async function getSavedAnswerLinks(noteId?: string) {
+  const db = await getDB();
+  const tx = db.transaction('noteQuestionLinks');
+  const rows = noteId ? await tx.store.index('by-note').getAll(noteId) : await tx.store.getAll();
+  await tx.done;
+  return rows.filter((row): row is NoteQuestionLink & { answer: string } => !!row.answer);
+}
+
+export function answerPreviews(links: NoteQuestionLink[]) {
+  const firstQuestion = new Map<string, string>();
+  for (const link of links) {
+    if (link.answer && !firstQuestion.has(link.noteId)) firstQuestion.set(link.noteId, link.wording);
+  }
+  return firstQuestion;
+}
+
+export function notePreview(note: LessonNote, answers: ReadonlyMap<string, string>, limit: number) {
+  const text = note.originalText || note.acceptedTranscript || answers.get(note.id) || '';
+  return text.length > limit ? text.slice(0, limit) + '…' : text;
+}
+
+export async function getAnswerDestinations() {
+  const db = await getDB();
+  const tx = db.transaction(['lessons', 'lessonNotes', 'noteQuestionLinks']);
+  const [lessons, notes, links] = await Promise.all([
+    tx.objectStore('lessons').getAll(), tx.objectStore('lessonNotes').getAll(), tx.objectStore('noteQuestionLinks').getAll(),
+  ]);
+  await tx.done;
+  const previews = answerPreviews(links);
+  return {
+    lessons: lessons.filter(lesson => lesson.status !== 'cancelled')
+      .sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time) || a.id.localeCompare(b.id)),
+    notes: notes.filter(note => note.kind === 'regular').sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
+      .map(note => ({ id: note.id, lessonId: note.lessonId, label: notePreview(note, previews, 100) || 'Lesson note' })),
+  };
+}
+
+type AnswerDestination = { lessonId: string; noteId?: string };
+
+export async function saveQuestionAnswer(id: string, text: string, destination?: AnswerDestination, at = nowMs()) {
+  const answer = text.trim();
+  if (!answer) throw new Error('Enter the coach’s answer before saving.');
+  const db = await getDB();
+  const tx = db.transaction(['coachQuestions', 'lessons', 'lessonNotes', 'noteQuestionLinks'], 'readwrite');
+  const questions = tx.objectStore('coachQuestions');
+  const links = tx.objectStore('noteQuestionLinks');
+  const notes = tx.objectStore('lessonNotes');
+  const [question, previous] = await Promise.all([questions.get(id), links.index('by-question').getAll(id)]);
+  if (!question?.listVisible || question.status !== 'resolved') throw new Error('This question is no longer in Resolved.');
+  const writes: Promise<unknown>[] = [];
+  let targetId = destination?.noteId;
+  if (destination) {
+    const [lesson, existingNotes] = await Promise.all([
+      tx.objectStore('lessons').get(destination.lessonId), notes.index('by-lesson').getAll(destination.lessonId),
+    ]);
+    if (!lesson || lesson.status === 'cancelled') throw new Error('That lesson is no longer available. Choose another lesson.');
+    const regular = existingNotes.filter(note => note.kind === 'regular');
+    if (targetId) {
+      if (!regular.some(note => note.id === targetId)) throw new Error('That note is no longer available. Choose a note again.');
+    } else {
+      // A repeat submission after creating a note uses the first transaction’s tie.
+      targetId = regular.find(note => previous.some(link => link.noteId === note.id && link.answer))?.id;
+      if (!targetId && regular.length) throw new Error('This lesson now has notes. Reopen the lesson picker to choose one.');
+      if (!targetId) {
+        targetId = crypto.randomUUID();
+        writes.push(notes.add({ id: targetId, lessonId: lesson.id, kind: 'regular', originalText: '',
+          practiceTopics: '', coachReminders: '', topicIds: [], createdAt: at, updatedAt: at }));
+      }
+    }
+  }
+  writes.push(questions.put({ ...question, answer, updatedAt: at }));
+  for (const link of previous) {
+    if (link.answer && link.noteId !== targetId) writes.push(links.put({ ...link, answer }));
+  }
+  if (targetId) writes.push(links.put({ noteId: targetId, questionId: id, wording: question.wording, status: question.status, answer }));
+  await Promise.all([...writes, tx.done]);
+  notifyQuestionChange();
 }
 
 export async function changeQuestion(id: string, action: QuestionStatus | 'remove', at = nowMs()): Promise<QuestionUndo | null> {
@@ -104,7 +192,7 @@ export async function changeQuestion(id: string, action: QuestionStatus | 'remov
   if (action === 'remove') {
     const revision = crypto.randomUUID();
     undo = { questionId: id, field: 'visibility', previous: true, revision,
-      message: links.length ? `Removed from list. Kept as ${q.status} in lesson notes.` : 'Removed from list.' };
+      message: links.some(link => link.answer) ? 'Removed from list. The answer is saved in your notes.' : 'Removed from list.' };
     q.listVisible = false;
     q.visibilityRevision = revision;
   } else {

@@ -2,8 +2,8 @@
 import { useEffect, useState, Suspense } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { getAllLessons, getAllNotes } from '@/lib/db';
-import type { Lesson, LessonNote } from '@/lib/types';
+import { getAllLessons } from '@/lib/db';
+import type { Lesson } from '@/lib/types';
 import { effectiveLessonStatus, formatDisplayDate, formatDisplayTime } from '@/lib/clock';
 import { filterRecords, recordDateOptions, validDateFilter, validStatusFilter } from '@/lib/lesson-calendar';
 import { safeReturn, withReturn } from '@/lib/navigation';
@@ -27,7 +27,6 @@ function RecordsContent() {
   const origin = safeReturn(search.get('from'), '/calendar');
   const cameFromCalendar = search.has('from') && origin.split('?')[0] === '/calendar';
   const [lessons, setLessons] = useState<Lesson[]>([]);
-  const [notes, setNotes] = useState<LessonNote[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
 
@@ -39,33 +38,42 @@ function RecordsContent() {
     return '/records' + (q.size ? '?' + q.toString() : '');
   }
   const currentUrl = recordsUrl(dateFilter, statusFilter);
-  const pastLessonUrl = '/lessons/new?mode=past' + (dateFilter.length === 10 ? '&date=' + dateFilter : '');
+  const specificDate = dateFilter && !dateFilter.startsWith('past-') ? dateFilter : '';
+  const lessonUrl = '/lessons/new' + (specificDate.length === 10 ? '?date=' + specificDate : '');
   useEffect(() => {
-    let active = true;
-    Promise.all([getAllLessons(), getAllNotes()]).then(([l,n]) => {
-      if (active) { setLessons(l); setNotes(n); setLoading(false); }
-    }).catch(() => { if (active) { setLoading(false); setError(true); } });
-    return () => { active = false; };
-  }, []);
+    let revision = 0;
+    async function refresh() {
+      const current = ++revision;
+      try {
+        const items = await getAllLessons();
+        if (current !== revision) return;
+        setLessons(items); setError(false); setLoading(false);
+      } catch { if (current === revision) { setError(true); setLoading(false); } }
+    }
+    void refresh();
+    window.addEventListener('focus', refresh);
+    window.addEventListener('pageshow', refresh);
+    return () => {
+      revision++;
+      window.removeEventListener('focus', refresh);
+      window.removeEventListener('pageshow', refresh);
+    };
+  }, [dateFilter, statusFilter]);
 
-  const dateOptions = [{value: '', label: 'All dates'}, ...recordDateOptions(lessons, dateFilter)];
   const filtered = filterRecords(lessons, dateFilter, statusFilter, at);
-  const dayIds = new Set(lessons.filter(l => l.date === dateFilter).map(l => l.id));
-  const hasNotesOnDate = notes.some(n => dayIds.has(n.lessonId));
 
   return (
     <main className="page-content">
       {cameFromCalendar && <Link href={origin} className="back-link">Back to Calendar</Link>}
-      <h1 className="page-title">Lesson Records</h1>
+      <h1 className="page-title">Lessons</h1>
       <div className="action-stack">
-        <Link href={withReturn('/lessons/new', currentUrl)} className="btn-primary">Schedule a lesson</Link>
-        <Link href={withReturn(pastLessonUrl, currentUrl)} className="btn-secondary">Log a past lesson</Link>
+        <Link href={withReturn(lessonUrl, currentUrl)} className="btn-primary">Add a Lesson</Link>
       </div>
 
       <div className={styles.filters}>
         <div className="form-group">
           <label htmlFor="dateFilter">Date range</label>
-          <WrappingSelect id="dateFilter" value={dateFilter} options={dateOptions}
+          <WrappingSelect id="dateFilter" value={specificDate ? '' : dateFilter} options={recordDateOptions}
             onChange={date => router.replace(recordsUrl(date, statusFilter), {scroll: false})} />
         </div>
         <div className="form-group">
@@ -76,8 +84,10 @@ function RecordsContent() {
       </div>
 
       <div className={styles.historyLinks}>
+        {specificDate && <p>Showing {specificDate.length === 10 ? formatDisplayDate(specificDate) : specificDate}.{' '}
+          <Link href={recordsUrl('', statusFilter)} className="btn-link">Clear date</Link></p>}
         <Link href={withReturn("/records/cancellations", currentUrl)} className="btn-link">View cancellation history</Link>
-        {hasNotesOnDate && <Link href={withReturn('/notes?date=' + dateFilter, currentUrl)} className="btn-link">View notes for this date</Link>}
+        {specificDate.length === 10 && <Link href={'/calendar?date=' + specificDate} className="btn-link">View this date on Calendar</Link>}
       </div>
 
       {error ? <p role="alert">Could not load your lesson records.</p> : loading ? (

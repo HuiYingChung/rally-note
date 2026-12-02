@@ -48,8 +48,8 @@ async function getContext(sourceId: string): Promise<Context> {
   if (!sourceId) return { targets: [] };
   const [source, lessons] = await Promise.all([getNote(sourceId), getAllLessons()]);
   if (!source) throw new Error('This source note no longer exists.');
-  const lesson = await getLesson(source.lessonId);
-  if (!lesson) throw new Error('The lesson for this note no longer exists.');
+  const lesson = source.lessonId ? await getLesson(source.lessonId) : undefined;
+  if (source.lessonId && !lesson) throw new Error('The lesson for this note no longer exists.');
   const at = now().getTime();
   const targets = lessons.filter(l => l.status === 'scheduled' && lessonStartMs(l) > at)
     .sort((a, b) => lessonStartMs(a) - lessonStartMs(b) || a.id.localeCompare(b.id));
@@ -189,7 +189,7 @@ function QuestionForm({ sourceId, from, fromConcept, checkingView, formUrl, sour
   }
 
   if (!context || !draft) return <main className="page-content">
-    <Link href={from} className="back-link">Back to {contextual ? (fromConcept ? 'Related Concept' : 'Lesson Note') : 'Questions'}</Link>
+    <Link href={from} className="back-link">Back to {contextual ? (fromConcept ? 'Related Concept' : 'Lesson Note') : 'My Questions'}</Link>
     {error ? <><p role="alert" className="field-error">{error}</p><button className="btn-secondary" onClick={() => setAttempt(a => a + 1)}>Try again</button></> : <p>Loading…</p>}
   </main>;
 
@@ -221,7 +221,7 @@ function QuestionForm({ sourceId, from, fromConcept, checkingView, formUrl, sour
   }
   const unavailable = !!draft.targetLessonId && !context.targets.some(l => l.id === draft.targetLessonId);
   return <main className="page-content">
-    <button type="button" className="back-link" onClick={() => card ? router.replace(from) : discard()} disabled={!!pending}>Back to {contextual ? (fromConcept ? 'Related Concept' : 'Lesson Note') : 'Questions'}</button>
+    <button type="button" className="back-link" onClick={() => card ? router.replace(from) : discard()} disabled={!!pending}>Back to {contextual ? (fromConcept ? 'Related Concept' : 'Lesson Note') : 'My Questions'}</button>
     <h1 className="page-title">{contextual ? 'Coach Question' : 'Add a question'}</h1>
     {context.lesson && <section><h2 className="section-title">From your lesson</h2><p className={styles.source}>{lessonLabel(context.lesson)}</p></section>}
     <form className={styles.questionForm} onSubmit={e => { e.preventDefault(); void submit('save'); }}>

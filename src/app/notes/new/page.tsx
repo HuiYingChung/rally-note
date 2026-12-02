@@ -5,7 +5,7 @@ import TutorChat from '@/components/TutorChat';
 import PilotWordmark from '@/components/PilotWordmark';
 import { useNoteCaptureDraft } from '@/components/useNoteCaptureDraft';
 import { getAllLessons, getLesson } from '@/lib/db';
-import { formatDisplayDate, formatDisplayTime } from '@/lib/clock';
+import { formatDisplayTime, todayLocal } from '@/lib/clock';
 import { withReturn } from '@/lib/navigation';
 import { MAX_NOTE_CHARS } from '@/lib/captureLimits';
 import { canCapture, captureErrors, captureOriginal, LESSON_SELECTION_MESSAGE, readSummary, type CaptureDraft } from '@/lib/noteCapture';
@@ -16,11 +16,11 @@ import styles from '../note-layout.module.css';
 const emptyHistory: ChatMessage[] = [];
 
 function selectLesson(draft: CaptureDraft, chosenLessonId: string, selectedDay: string): Partial<CaptureDraft> {
-  const selection = { chosenLessonId, selectedDay };
+  const selection = { chosenLessonId, selectedDay, newLesson: undefined };
   if (chosenLessonId === draft.chosenLessonId) return selection;
   const chatsByLesson = { ...draft.chatsByLesson };
-  if (draft.chosenLessonId && (draft.chatHistory?.length || draft.chatComposer)) {
-    chatsByLesson[draft.chosenLessonId] = {
+  if (draft.chatHistory?.length || draft.chatComposer) {
+    chatsByLesson[draft.chosenLessonId || ''] = {
       chatHistory: draft.chatHistory, chatRoundCount: draft.chatRoundCount, chatComposer: draft.chatComposer,
     };
   }
@@ -77,12 +77,6 @@ export default function NewNotePage() {
 
   useEffect(() => () => { summaryRequest.current?.abort(); }, []);
 
-  useEffect(() => {
-    if (!lessonsReady || !draft?.selectedDay || draft.chosenLessonId) return;
-    const choices = lessons.filter(lesson => lesson.date === draft.selectedDay);
-    if (choices.length === 1) capture.update(selectLesson(draft, choices[0].id, draft.selectedDay), false);
-  }, [lessonsReady, lessons, draft?.selectedDay, draft?.chosenLessonId, capture.update]);
-
   function invalidateRequests() {
     summaryRequest.current?.abort();
     summaryRequest.current = null;
@@ -102,7 +96,7 @@ export default function NewNotePage() {
     if (!current || lock.current) return;
     invalidateRequests();
     if (discardTarget) { setDiscardTarget(''); return; }
-    if (chatOpen && !current.chatFinished) { setChatOpen(false); return; }
+    if (!target && chatOpen && !current.chatFinished) { setChatOpen(false); return; }
     const destination = target || current.entryContext;
     if (current.dirty) { setDiscardError(''); setDiscardTarget(destination); }
     else capture.leave(destination);
@@ -137,12 +131,12 @@ export default function NewNotePage() {
     setSummaryPending(true);
     const timeout = window.setTimeout(() => controller.abort(), 30000);
     try {
-      const lesson = await getLesson(current.chosenLessonId!);
+      const lesson = current.chosenLessonId ? await getLesson(current.chosenLessonId) : undefined;
       if (summaryRequest.current !== controller) return;
-      if (!canCapture(lesson)) { setErrors([LESSON_SELECTION_MESSAGE]); setReload(n => n + 1); return; }
+      if (current.chosenLessonId && !canCapture(lesson)) { setErrors([LESSON_SELECTION_MESSAGE]); setReload(n => n + 1); return; }
       const response = await fetch('/api/notes/summarize', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
-        body: JSON.stringify({ text })
+        body: JSON.stringify({ text, review: true })
       });
       if (!response.ok) {
         const data = await response.json().catch(() => undefined);
@@ -185,23 +179,17 @@ export default function NewNotePage() {
 
   function openChat() {
     if (lock.current) return;
-    // Validate lesson only (no note content required to open chat).
     const current = capture.data.current;
     if (!current || current.chatFinished) return;
-    const lesson = lessons.find(l => l.id === current.chosenLessonId);
-    if (!canCapture(lesson)) {
-      setErrors([LESSON_SELECTION_MESSAGE]);
-      return;
-    }
     invalidateRequests();
     setErrors([]);
     setChatOpen(true);
   }
 
-  function handleChatFinish(draftText: string, history: ChatMessage[], roundCount: number) {
+  function handleChatFinish(draftText: string, history: ChatMessage[], roundCount: number, review: ReturnType<typeof readSummary>) {
     if (!capture.data.current || capture.data.current.chatFinished) return;
     // Both draft paths receive the existing note. Reappending it here would repeat the learner's text.
-    capture.update({ originalText: draftText, chatFinished: true, chatHistory: history, chatRoundCount: roundCount, chatComposer: '' });
+    capture.update({ ...review, step: 'summary', originalText: draftText, chatFinished: true, chatHistory: history, chatRoundCount: roundCount, chatComposer: '' });
     setChatOpen(false);
   }
 
@@ -212,9 +200,8 @@ export default function NewNotePage() {
 
   if (!draft) return <main className="page-content"><p role="status">Loading…</p></main>;
   const chosen = lessons.find(l => l.id === draft.chosenLessonId);
-  const day = draft.selectedDay || chosen?.date || '';
+  const day = chosen?.date || draft.selectedDay || todayLocal();
   const dayLessons = lessons.filter(l => l.date === day);
-  const label = chosen ? formatDisplayDate(chosen.date) + ' · ' + formatDisplayTime(chosen.time) : '';
   const missingLesson = lessonsReady && !!draft.chosenLessonId && !chosen;
   const fieldsDisabled = saving;
   const hasUnfinishedChat = draft.chatComposer?.trim() || draft.chatHistory?.some(turn => turn.role === 'learner');
@@ -238,6 +225,7 @@ export default function NewNotePage() {
       <button type="button" className="pilot-cancel" onClick={handleChatCancel} disabled={saving}>Back to note</button>
     </header>
     <h1 className="page-title">Chat with your AI tutor</h1>
+    <p className={styles.meta}>Conversation · Review a draft before saving it to Notes.</p>
     <TutorChat
       existingText={draft.originalText}
       history={draft.chatHistory ?? emptyHistory}
@@ -252,78 +240,87 @@ export default function NewNotePage() {
     />
   </main>;
 
-  const manualSave = <button type="button" className="btn-primary" disabled={saving || !lessonsReady} onClick={save}>
-    {saving ? 'Saving…' : 'Save note'}</button>;
-  const generateSummary = <button type="button" className="btn-secondary" disabled={summaryPending || saving || !lessonsReady} onClick={summarize}>
-    {summaryPending ? 'Generating…' : 'Generate AI summary'}</button>;
-
+  const waitingForLesson = !!draft.chosenLessonId && !lessonsReady;
+  const selectedSuggestions = draft.includedSuggestions ?? [];
   return <main className={captureStep ? 'page-content pilot-screen pilot-capture' : 'page-content'}>
-    {captureStep && <header className="pilot-masthead">
+    <header className="pilot-masthead">
       <PilotWordmark />
       <button type="button" className="pilot-cancel" onClick={() => requestExit()} disabled={saving}>Cancel note</button>
-    </header>}
-    <h1 className="page-title">{draft.step === 'summary' ? 'Review / Edit AI Summary' : 'Create Lesson Note'}</h1>
+    </header>
+    <h1 className="page-title">{captureStep ? 'Create a Note' : 'Review AI draft'}</h1>
 
-    {(captureStep || !chosen) ? <div className={captureStep ? 'form-group pilot-lesson-choice' : 'form-group'}>
-      <DatePicker id="capture-lesson-date" label="Choose a lesson" value={day} placeholder="Choose a lesson"
-        markedDates={lessons.map(l => l.date)} markerLabel="Completed lesson" disabled={fieldsDisabled || !lessonsReady}
-        onChange={date => {
-          const options = lessons.filter(l => l.date === date);
-          change(selectLesson(draft, options.length === 1 ? options[0].id : '', date));
-        }} />
-      {day && lessonsReady && !dayLessons.length && <p role="status">{formatDisplayDate(day)} · No completed lessons.</p>}
-      {dayLessons.length > 1 && <fieldset className={captureStep ? 'pilot-times' : undefined}><legend>Choose a time</legend>
+    {captureStep ? <>
+      <div className="form-group pilot-writing">
+        <label htmlFor="capture-text">What did you practice? What did your coach say?</label>
+        <textarea id="capture-text" rows={5} value={draft.originalText} disabled={fieldsDisabled}
+          onChange={e => change({ originalText: e.target.value })} />
+      </div>
+      <div className="pilot-tutor">
+        {draft.chatFinished ? <p role="status">Chat complete. Review your note before saving.</p> :
+          <><button type="button" className="btn-secondary" onClick={openChat} disabled={saving} aria-describedby="capture-chat-hint">
+            {hasUnfinishedChat ? 'Resume chat' : 'Chat with your AI tutor (optional)'}
+          </button>
+          <p id="capture-chat-hint">Answer up to three follow-up questions, then review and edit your draft.</p></>}
+      </div>
+    </> : <>
+      <p role="status">Draft ready for review. Choose what to keep, then select Save.</p>
+      <details open={expanded} onToggle={e => setExpanded(e.currentTarget.open)}>
+        <summary>Original note</summary>
+        <label htmlFor="capture-text" className="sr-only">Your original words</label>
+        <textarea id="capture-text" rows={4} value={draft.originalText} disabled={fieldsDisabled}
+          onChange={e => change({ originalText: e.target.value })} />
+      </details>
+      <div className={'form-group ' + styles.reviewFields}><label htmlFor="capture-topics">Lesson observations</label>
+        <textarea id="capture-topics" rows={3} value={draft.editedPracticeTopics} disabled={fieldsDisabled}
+          onChange={e => change({ editedPracticeTopics: e.target.value })} /></div>
+      <div className={'form-group ' + styles.reviewFields}><label htmlFor="capture-reminders">Coach feedback</label>
+        <textarea id="capture-reminders" rows={2} value={draft.editedCoachReminders} disabled={fieldsDisabled}
+          onChange={e => change({ editedCoachReminders: e.target.value })} /></div>
+      <fieldset className={styles.choices}><legend>AI suggestions</legend>
+        {draft.aiSuggestions?.length ? <>
+          <p>Select any AI contributions you want to keep.</p>
+          {draft.aiSuggestions.map(line => <label key={line}><input type="checkbox" disabled={saving}
+            checked={selectedSuggestions.includes(line)} onChange={e => change({ includedSuggestions: e.target.checked
+              ? [...selectedSuggestions, line] : selectedSuggestions.filter(s => s !== line) })} />{line}</label>)}
+        </> : <p>No AI suggestions in this draft.</p>}
+      </fieldset>
+    </>}
+
+    <div className="form-group pilot-lesson-choice">
+      <DatePicker id="capture-lesson-date" label="Note date" value={day} placeholder="Choose a date"
+        markedDates={lessons.map(l => l.date)} markerLabel="Completed lesson" disabled={fieldsDisabled}
+        onChange={date => { if (date !== day) change(selectLesson(draft, '', date)); }} />
+      <fieldset className={styles.choices}><legend>Choose a lesson (optional)</legend>
+        <label><input type="radio" name="capture-lesson" checked={!draft.chosenLessonId && !draft.newLesson}
+          disabled={saving} onChange={() => change(selectLesson(draft, '', day))} />Save without a lesson</label>
         {dayLessons.map(l => <label key={l.id}><input type="radio" name="capture-lesson" value={l.id}
-          checked={draft.chosenLessonId === l.id} disabled={fieldsDisabled} onChange={() => change(selectLesson(draft, l.id, day))} />
-          <span><time dateTime={l.time}>{formatDisplayTime(l.time)}</time> · {l.coach} · {l.location}</span></label>)}
-      </fieldset>}
-      {chosen && dayLessons.length <= 1 && <p>{label} · {chosen.coach} · {chosen.location}</p>}
-    </div> : <p className={styles.meta}>{label}</p>}
-
+          checked={draft.chosenLessonId === l.id} disabled={saving}
+          onChange={() => change(selectLesson(draft, l.id, day))} />
+          <span>{formatDisplayTime(l.time)} · {l.coach} · {l.location}</span></label>)}
+        <label><input type="radio" name="capture-lesson" checked={!!draft.newLesson} disabled={saving}
+          onChange={() => change({ ...selectLesson(draft, '', day), newLesson: { time: '', coach: '', location: '' } })} />
+          Add missing lesson</label>
+      </fieldset>
+      {draft.newLesson && <div className={styles.inlineLesson}>
+        {(['time', 'coach', 'location'] as const).map(field => <label key={field} htmlFor={'inline-lesson-' + field}>
+          {{ time: 'Time', coach: 'Coach', location: 'Location' }[field]}
+          <input id={'inline-lesson-' + field} type={field === 'time' ? 'time' : 'text'} disabled={saving}
+            value={draft.newLesson![field]} onChange={e => change({ newLesson: { ...draft.newLesson!, [field]: e.target.value } })} />
+        </label>)}
+        <p>The lesson and note will be saved together.</p>
+      </div>}
+    </div>
     {lessonError && <div role="alert"><p className="field-error">{lessonError}</p>
       <button className="btn-link" type="button" onClick={() => setReload(v => v + 1)}>Retry loading lessons</button></div>}
     {capture.warning && <p className="error-text" role="status">{capture.warning}</p>}
     {[...new Set(missingLesson ? [LESSON_SELECTION_MESSAGE, ...errors] : errors)].map(message =>
-      <p key={message} role="alert" className="field-error">
-        {message}
-      </p>)}
-
-    {captureStep && <section className="form-group pilot-writing" aria-labelledby="capture-writing-heading">
-      <h2 id="capture-writing-heading"><label htmlFor="capture-text">Lesson notes</label></h2>
-      <p id="capture-prompts">What did you practice? What did your coach say?</p>
-      <textarea id="capture-text" aria-describedby="capture-prompts" rows={4} value={draft.originalText}
-        disabled={fieldsDisabled} onChange={e => change({ originalText: e.target.value })} />
-    </section>}
-    {draft.step === 'summary' ? <>
-      <button type="button" className="btn-link" aria-expanded={expanded} aria-controls="capture-original"
-        onClick={() => setExpanded(!expanded)}>Original notes</button>
-      {expanded && <p id="capture-original" className={styles.prose}>{captureOriginal(draft)}</p>}
-      {errors.includes('Add lesson notes before saving.') && <button type="button" className="btn-link" onClick={() => change({ step: 'capture' })}>Edit lesson notes</button>}
-      <div className={'form-group ' + styles.reviewFields}><label htmlFor="capture-topics">Practice topics</label>
-        <textarea id="capture-topics" rows={3} value={draft.editedPracticeTopics} disabled={fieldsDisabled}
-          onChange={e => change({ editedPracticeTopics: e.target.value })} /></div>
-      <div className={'form-group ' + styles.reviewFields}><label htmlFor="capture-reminders">Coach reminders</label>
-        <textarea id="capture-reminders" rows={3} value={draft.editedCoachReminders} disabled={fieldsDisabled}
-          onChange={e => change({ editedCoachReminders: e.target.value })} /></div>
-    </> : captureStep ? <div className="pilot-tutor">
-      {draft.chatFinished ? <p role="status">Chat complete. Review your note before saving.</p> : <>
-        <button type="button" className="btn-secondary" aria-describedby="capture-chat-hint"
-          onClick={openChat} disabled={saving || !lessonsReady}>
-          {hasUnfinishedChat ? 'Resume chat' : 'Chat with your AI tutor (optional)'}
-        </button>
-        <p id="capture-chat-hint">Answer up to three follow-up questions, then turn your chat into a note you can edit.</p>
-      </>}
-      {summaryError && <p className="field-error" role="alert">{summaryError}</p>}
-    </div> : <>
-      {summaryError && <p className="field-error" role="alert">{summaryError}</p>}
-    </>}
-
+      <p key={message} role="alert" className="field-error">{message}</p>)}
+    {summaryError && <p className="field-error" role="alert">{summaryError}</p>}
     <div className={captureStep ? 'pilot-actions' : styles.actions}>
-      {draft.step === 'summary'
-        ? <button type="button" className="btn-primary" onClick={save} disabled={saving || !lessonsReady}>{saving ? 'Saving…' : 'Save note'}</button>
-        : <>{manualSave}{generateSummary}</>}
-      {!captureStep && <button type="button" className="btn-secondary"
-        onClick={() => requestExit()} disabled={saving}>Cancel note</button>}
+      <button type="button" className="btn-primary" disabled={saving || waitingForLesson} onClick={save}>
+        {saving ? 'Saving…' : 'Save'}</button>
+      {captureStep && <button type="button" className="btn-secondary" disabled={summaryPending || saving || waitingForLesson}
+        onClick={summarize}>{summaryPending ? 'Generating…' : 'Generate AI summary'}</button>}
     </div>
   </main>;
 }

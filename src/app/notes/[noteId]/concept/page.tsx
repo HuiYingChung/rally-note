@@ -27,7 +27,7 @@ function Concept() {
     setNote(undefined); setLesson(undefined); setError(false); setCardChoice(undefined);
     async function load() {
       const source = await getNote(noteId);
-      const booking = source ? await getLesson(source.lessonId) : undefined;
+      const booking = source?.lessonId ? await getLesson(source.lessonId) : undefined;
       if (active) {
         setNote(source ?? null);
         setLesson(booking);
@@ -54,6 +54,7 @@ function Concept() {
     <h1 className="page-title">Related Concept</h1>
     {note && <section className={styles.excerpt}><h2 className="section-title">From your lesson note</h2>
       {lesson && <p className={styles.meta}>{formatDisplayDate(lesson.date)} · {formatDisplayTime(lesson.time)}</p>}
+      {!lesson && note.date && <p className={styles.meta}>{formatDisplayDate(note.date)}</p>}
       <p className={styles.prose}>{note.originalText || note.acceptedTranscript}</p>
     </section>}
     {note === undefined && !error && <p role="status">Loading your lesson note…</p>}

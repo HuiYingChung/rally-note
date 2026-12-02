@@ -56,18 +56,24 @@ function isTextList(value: unknown): value is string[] {
   return Array.isArray(value) && value.every(s => typeof s === 'string' && s.trim());
 }
 
-export async function summarizeWithWatsonx(text: string, beforeDispatch?: BeforeDispatch) {
-  const system = 'Extract short practice topics and explicitly recorded coach reminders from this badminton note. ' +
-    'Return only {"practiceTopics":[...],"coachReminders":[...]}. Each entry must be an exact, contiguous excerpt ' +
-    'of the accepted note, in its original language. Return an empty array for any category without evidence.';
+export async function summarizeWithWatsonx(text: string, beforeDispatch?: BeforeDispatch, includeSuggestions = false) {
+  const system = 'Extract practiceTopics (lesson observations) and coachReminders (explicitly reported coach feedback) from the supplied badminton note. ' +
+    'Every entry in these two arrays must quote the note verbatim in its original language. Use empty arrays where evidence is missing. ' +
+    (includeSuggestions ? 'Return JSON with practiceTopics, coachReminders and aiSuggestions. aiSuggestions may contain up to three short optional practice ideas in the original language. Keep generated advice in aiSuggestions and never attribute it to the coach.' :
+      'Return only {"practiceTopics":[...],"coachReminders":[...]}.');
   const result = modelObject(await watsonxChat([{ role: 'user', content: text }], system, beforeDispatch));
-  const { practiceTopics, coachReminders } = result;
+  const { practiceTopics, coachReminders, aiSuggestions } = result;
   const source = compareText(text);
-  if (Object.keys(result).length !== 2 || !isTextList(practiceTopics) || !isTextList(coachReminders) ||
+  if (Object.keys(result).length !== (includeSuggestions ? 3 : 2) || !isTextList(practiceTopics) || !isTextList(coachReminders) ||
       ![...practiceTopics, ...coachReminders].every(item => source.includes(compareText(item)))) {
     throw new IbmServiceError('IBM watsonx returned an invalid or unsupported summary.');
   }
-  return { practiceTopics: practiceTopics.map(s => s.trim()), coachReminders: coachReminders.map(s => s.trim()) };
+  const summary = { practiceTopics: practiceTopics.map(s => s.trim()), coachReminders: coachReminders.map(s => s.trim()) };
+  if (!includeSuggestions) return summary;
+  if (!isTextList(aiSuggestions) || aiSuggestions.length > 3 || aiSuggestions.some(s => s.length > 500)) {
+    throw new IbmServiceError('IBM watsonx returned invalid practice suggestions.');
+  }
+  return { ...summary, aiSuggestions: [...new Set(aiSuggestions.map(s => s.trim()))] };
 }
 
 export async function findRelatedConceptWithWatsonx(text: string,

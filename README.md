@@ -21,7 +21,7 @@ The text tutor and note summaries use the server-only `WATSONX_*` settings. Choo
 
 Public live mode shares five attempts per rolling minute and 30 per rolling 24 hours across all learners, routes and instances. Production and shared previews using the same IBM budget must use the same durable, non-evicting Redis primary. Configure its HTTPS REST endpoint and read/write token in `RATE_REDIS_REST_URL` and `RATE_REDIS_REST_TOKEN`. An admitted provider request uses one slot even if IBM returns an error. When the shared store cannot confirm a reservation, the service returns HTTP 503. An exhausted window returns HTTP 429 with the wait time. Setting either limit to zero disables live operations.
 
-Opening the tutor, typing, editing and saving are local. Each uncached follow-up uses one model request, up to three per conversation. **Finish & create note** uses one more request to draft the note. After a failed request, **Use this chat as a note** copies the learner’s messages and any tutor replies into the editor locally. On the direct writing path, generating a summary is optional. Opening a related concept, preparing a question suggestion, checking a source or viewing a lesson brief may each use one additional call when the input has no reusable result. An unchanged successful result can be reused for the same learner. The journal keeps manual saving available when a provider is unavailable or the trial budget has run out.
+Opening the tutor, typing, editing and saving are local. Each uncached follow-up uses one model request, up to three per conversation. **Review draft** uses one more request to organize lesson observations, reported coach feedback and optional AI suggestions. After a failed request, **Use this chat as a note** keeps the learner’s words and lets them choose which tutor replies to include locally. On the direct writing path, generating a summary is optional. Opening a related concept, preparing a question suggestion, checking a source or viewing a lesson brief may each use one additional call when the input has no reusable result. An unchanged successful result can be reused for the same learner. The journal keeps manual saving available when a provider is unavailable or the trial budget has run out.
 
 ## Teaching cards
 
@@ -29,7 +29,7 @@ The teaching library contains 100 English badminton cards. **Find related concep
 
 ## Calendar and sample lessons
 
-RallyNote uses the current time and shows lesson dates in the America/Chicago time zone. When you first open a new journal, it adds past lessons with practice notes and schedules a sample lesson two calendar days ahead. You can open its Next Lesson Brief from the calendar. The journal keeps the saved dates on later visits.
+RallyNote uses the current time and shows lesson dates in the America/Chicago time zone. When you first open a new journal, it adds past lessons with practice notes and schedules a sample lesson two calendar days ahead. Open any calendar date to see its notes and lessons, write a standalone note or add a lesson. Completed lessons are shaded, and cancelled lessons remain available in Lessons. The journal keeps the saved dates on later visits.
 
 ## Checks
 

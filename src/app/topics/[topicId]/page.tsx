@@ -3,7 +3,8 @@ import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams, usePathname, useSearchParams } from 'next/navigation';
 import { getAllLessons, getAllNotes } from '@/lib/db';
-import { formatDisplayDate, formatDisplayTime, lessonStartMs, nextScheduledLesson } from '@/lib/clock';
+import { formatDisplayDate, formatDisplayTime, nextScheduledLesson } from '@/lib/clock';
+import { noteDate } from '@/lib/noteViews';
 import { useLessonClock } from '@/lib/useLessonClock';
 import { learningTopics, topicIdsForText } from '@/lib/knowledge';
 import { safeReturn, withReturn } from '@/lib/navigation';
@@ -36,12 +37,12 @@ function Topic() {
   const rows = (data?.notes || []).flatMap(note => {
     const lesson = bookings.get(note.lessonId);
     const ids = [...(note.topicIds ?? []), ...topicIdsForText(note.originalText + ' ' + note.practiceTopics)];
-    return lesson && note.kind === 'regular' && ids.includes(topicId) ? [{ lesson, note }] : [];
-  }).sort((a, b) => lessonStartMs(a.lesson) - lessonStartMs(b.lesson) || a.note.createdAt - b.note.createdAt);
+    return note.kind === 'regular' && ids.includes(topicId) ? [{ lesson, note, date: noteDate(note, bookings) }] : [];
+  }).sort((a, b) => a.date.localeCompare(b.date) || (a.lesson?.time || '').localeCompare(b.lesson?.time || '') || a.note.createdAt - b.note.createdAt);
   const booking = nextScheduledLesson(data?.lessons || [], at);
 
   return <main className="page-content">
-    <Link className="back-link" href={parent}>{fromBrief ? 'Back to Next Lesson Brief' : 'Back to Lesson Notes'}</Link>
+    <Link className="back-link" href={parent}>{fromBrief ? 'Back to Next Lesson Brief' : 'Back to Notes'}</Link>
     <h1 className="page-title">Learning Topic</h1>
     {!topic ? <p role="alert">Topic not found.</p> : <>
       <h2 className="section-title">{topic.title}</h2>
@@ -50,11 +51,11 @@ function Topic() {
       : !data ? <p role="status">Loading lesson notes…</p> : <>
         <p className={styles.meta}>{rows.length} source {rows.length === 1 ? 'note' : 'notes'} for this topic</p>
         {rows.length === 0 && <p className="empty-state">No lesson notes for this topic yet.</p>}
-        {rows.map(({ lesson, note }) => <article className={'card ' + styles.topicNote} key={note.id}>
-          <h3>{formatDisplayDate(lesson.date)} · {formatDisplayTime(lesson.time)}</h3>
+        {rows.map(({ lesson, note, date }) => <article className={'card ' + styles.topicNote} key={note.id}>
+          <h3>{formatDisplayDate(date)}{lesson && ' · ' + formatDisplayTime(lesson.time)}</h3>
           <p>{note.originalText.length > 180 ? note.originalText.slice(0, 177) + '…' : note.originalText}</p>
           <Link className="btn-secondary" href={withReturn('/notes/' + encodeURIComponent(note.id), current)}>
-            Open {formatDisplayDate(lesson.date).replace(/^\w+, /, '').replace(/, \d{4}$/, '')} lesson note
+            Open {formatDisplayDate(date).replace(/^\w+, /, '').replace(/, \d{4}$/, '')} note
           </Link>
         </article>)}
         {booking && !fromBrief && <section className={'card ' + styles.topicNote}>

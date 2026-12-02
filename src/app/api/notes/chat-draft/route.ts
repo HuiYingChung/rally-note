@@ -6,6 +6,8 @@ import { mergeLearnerContributions, repeatsOpeningSentence } from '@/lib/reflect
 import { cachedLiveCall } from '@/lib/resultCache';
 import { getWatsonxConfig, watsonxChat, WatsonxError } from '@/lib/watsonx';
 
+import { reviewNote } from '@/lib/note-review';
+
 const DRAFT_SYSTEM = `Turn this conversation into a short, editable English badminton lesson note.
 Use the existing note and the learner's contributions. Include each observation only once, even when the learner
 expands on an existing note. Preserve uncertainty, corrections, and intentions. Attribute a coach reminder
@@ -21,6 +23,12 @@ export async function POST(request: Request) {
     const existing = body.existingText === undefined ? '' : body.existingText;
     if (typeof existing !== 'string') throw new ApiInputError('Existing lesson notes must be text.');
     if (existing.length > MAX_NOTE_CHARS) throw new ApiInputError('This note is too long to draft with AI.', 413);
+
+    if (body.review === true) {
+      const draft = mergeLearnerContributions(existing, learnerParts);
+      if (draft.length > MAX_NOTE_CHARS) throw new ApiInputError('This conversation is too long to summarize.', 413);
+      return Response.json({ draft, review: await reviewNote(request, draft, true) });
+    }
 
     if ((process.env.APP_AI_MODE ?? 'fixture') === 'fixture') {
       return Response.json({ draft: mergeLearnerContributions(existing, learnerParts) });

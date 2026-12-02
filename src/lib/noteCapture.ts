@@ -1,7 +1,8 @@
-import { effectiveLessonStatus, isPast } from './clock';
+import { effectiveLessonStatus, isPast, todayLocal } from './clock';
+import { isCalendarDate } from './noteViews';
 import type { Lesson, WorkingState } from './types';
 
-export const LESSON_SELECTION_MESSAGE = 'Choose a lesson date and time.';
+export const LESSON_SELECTION_MESSAGE = 'The selected lesson is unavailable. Choose another lesson or save without a lesson.';
 
 export function captureNoteId(draftId: string): string {
   return 'note-' + draftId.replace(/^capture-/, '');
@@ -9,7 +10,6 @@ export function captureNoteId(draftId: string): string {
 
 export interface CaptureDraft extends WorkingState {
   dirty: boolean;
-  selectedDay?: string;
 }
 
 export function captureOrigin(input: string | null, lessonId: string, date?: string | null) {
@@ -21,7 +21,7 @@ export function captureOrigin(input: string | null, lessonId: string, date?: str
 }
 
 export function newCaptureDraft(id: string, lessonId: string, origin: string): CaptureDraft {
-  return { id, step: 'capture', chosenLessonId: lessonId, entryContext: origin, originalText: '',
+  return { id, step: 'capture', chosenLessonId: lessonId, selectedDay: lessonId ? undefined : todayLocal(), entryContext: origin, originalText: '',
     acceptedTranscript: '', editedPracticeTopics: '', editedCoachReminders: '', dirty: false };
 }
 
@@ -35,7 +35,15 @@ export function canCapture(lesson: Lesson | undefined): lesson is Lesson {
 
 export function captureErrors(draft: WorkingState, lesson: Lesson | undefined): string[] {
   const errors: string[] = [];
-  if (!canCapture(lesson)) errors.push(LESSON_SELECTION_MESSAGE);
+  if (draft.chosenLessonId && !canCapture(lesson)) errors.push(LESSON_SELECTION_MESSAGE);
+  const day = lesson?.date || draft.selectedDay || '';
+  if (!isCalendarDate(day) && !draft.chosenLessonId) errors.push('Choose a date for this note.');
+  if (draft.newLesson) {
+    const { time, coach, location } = draft.newLesson;
+    if (!time || !isPast(day, time)) errors.push('Choose a lesson time in the past.');
+    if (!coach.trim()) errors.push('Enter the coach’s name.');
+    if (!location.trim()) errors.push('Enter the lesson location.');
+  }
   if (!captureOriginal(draft).trim()) errors.push(draft.step === 'summary' ? 'Add lesson notes before saving.' : 'Enter lesson notes before saving.');
   return errors;
 }
@@ -47,5 +55,14 @@ export function readSummary(data: unknown) {
     if (!Array.isArray(part) || !part.every(line => typeof line === 'string')) throw new Error('Invalid summary');
     return part.join('\n');
   };
-  return { editedPracticeTopics: lines(result.practiceTopics), editedCoachReminders: lines(result.coachReminders) };
+  const summary = { editedPracticeTopics: lines(result.practiceTopics), editedCoachReminders: lines(result.coachReminders) };
+  if (result.aiSuggestions === undefined) return summary;
+  if (!Array.isArray(result.aiSuggestions) || !result.aiSuggestions.every(line => typeof line === 'string')) throw new Error('Invalid suggestions');
+  return { ...summary, aiSuggestions: [...new Set<string>(result.aiSuggestions)], includedSuggestions: [] as string[] };
+}
+
+export function extractReportedContent(text: string) {
+  const sentences = text.trim().split(/\n+|(?<=[.!?。！？])\s*/u).map(s => s.trim()).filter(Boolean);
+  const isReminder = (s: string) => /\b(?:my |the )?coach(?:es)?\s+(?:said|says|asked|told|reminded|suggested)|^coach reminders?\s*:|教練(?:說|提醒|建議|要求)|教练(?:说|提醒|建议|要求)/i.test(s);
+  return { practiceTopics: sentences.filter(s => !isReminder(s)), coachReminders: sentences.filter(isReminder) };
 }

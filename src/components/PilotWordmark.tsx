@@ -1,5 +1,7 @@
+import Link from 'next/link';
+
 export default function PilotWordmark() {
-  return <span className="pilot-wordmark">
+  return <Link href="/calendar" aria-label="RallyNote Calendar" className="pilot-wordmark">
     <svg aria-hidden="true" width="30" height="30" viewBox="0 0 32 32" fill="none"
       stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
       <g transform="rotate(38 16 16)">
@@ -9,5 +11,5 @@ export default function PilotWordmark() {
       </g>
     </svg>
     RallyNote
-  </span>;
+  </Link>;
 }

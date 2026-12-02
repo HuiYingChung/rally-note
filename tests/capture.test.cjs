@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const Module = require('node:module');
 const { setImmediate: tick } = require('node:timers/promises');
 const { toLocalDate } = require('../src/lib/clock');
-const { newCaptureDraft, captureOriginal, canCapture, captureErrors, readSummary } = require('../src/lib/noteCapture');
+const { newCaptureDraft, captureOriginal, canCapture, captureErrors, readSummary, LESSON_SELECTION_MESSAGE } = require('../src/lib/noteCapture');
 
 const twoDaysMs = 2 * 24 * 60 * 60 * 1000;
 const lesson = { id: 'first', date: toLocalDate(new Date(Date.now() - twoDaysMs)), time: '10:00', timezone: 'America/Chicago', status: 'completed', coach: 'Morgan', location: 'North' };
@@ -17,7 +17,7 @@ test('lesson identity and canonical source text survive date selection and summa
   assert.equal(canCapture({ ...lesson, status: 'scheduled' }), true);
   const futureDate = toLocalDate(new Date(Date.now() + twoDaysMs));
   for (const invalid of [undefined, { ...lesson, status: 'cancelled' }, { ...lesson, date: futureDate }]) {
-    assert.deepEqual(captureErrors(draft, invalid), ['Choose a lesson date and time.']);
+    assert.deepEqual(captureErrors(draft, invalid), [LESSON_SELECTION_MESSAGE]);
   }
   assert.deepEqual(captureErrors({ ...draft, originalText: ' ', acceptedTranscript: '', step: 'summary' }, lesson), ['Add lesson notes before saving.']);
   assert.deepEqual(readSummary({ practiceTopics: ['One', 'Two'], coachReminders: [] }),
@@ -54,8 +54,40 @@ test('commit validates the current lesson, assigns topic IDs, keeps manual notes
   await commitCapturedNote({ ...draft, id: 'capture-second' }, true);
   assert.equal(stores.lessonNotes.size, 2);
   stores.lessons.set('first', { ...lesson, status: 'cancelled' });
-  await assert.rejects(() => commitCapturedNote({ ...draft, id: 'capture-invalid' }, false), /Choose a lesson/);
+  await assert.rejects(() => commitCapturedNote({ ...draft, id: 'capture-invalid' }, false), /selected lesson is unavailable/);
   assert.equal(stores.lessonNotes.size, 2);
+});
+
+test('standalone and inline-lesson captures retain their date, reviewed sources and only selected advice', async t => {
+  const { commitCapturedNote } = require('../src/lib/captureStorage');
+  const db = require('./memory-database.cjs').database({ lessons: [], lessonNotes: [], workingState: [] });
+  t.mock.method(require('../src/lib/db'), 'getDB', async () => db);
+  const draft = { ...newCaptureDraft('capture-alone', '', '/notes'), selectedDay: lesson.date,
+    originalText: 'I worked on the backhand.', editedPracticeTopics: 'Backhand',
+    editedCoachReminders: 'Turn sooner', aiSuggestions: ['First drill', 'Second drill'], includedSuggestions: ['Second drill'] };
+  const id = await commitCapturedNote(draft, true);
+  const saved = db.state.lessonNotes.get(id);
+  assert.equal(saved.lessonId, '');
+  assert.equal(saved.date, lesson.date);
+  assert.deepEqual(saved.aiSuggestions, ['Second drill']);
+  assert.equal(saved.coachReminders, 'Turn sooner');
+  assert.equal(db.state.lessons.size, 0);
+
+  const inline = { ...draft, id: 'capture-inline', newLesson: { time: '10:00', coach: 'Morgan', location: 'North' } };
+  const inlineId = await commitCapturedNote(inline, false);
+  const linked = db.state.lessonNotes.get(inlineId);
+  assert.equal(linked.originalText, draft.originalText);
+  assert.equal(db.state.lessons.get(linked.lessonId).date, lesson.date);
+  assert.equal(db.state.lessons.get(linked.lessonId).status, 'completed');
+  await commitCapturedNote(inline, false);
+  assert.equal(db.state.lessons.size, 1);
+  db.failWrite = 'lessonNotes';
+  await assert.rejects(commitCapturedNote({ ...inline, id: 'capture-failed' }, false), /Write failed/);
+  assert.equal(db.state.lessons.size, 1, 'A failed note cannot leave an orphan inline lesson');
+  db.failWrite = '';
+
+  await assert.rejects(commitCapturedNote({ ...inline, id: 'invalid-inline', newLesson: { ...inline.newLesson, coach: '' } }, false), /coach/);
+  assert.equal(db.state.lessons.size, 1);
 });
 
 test('a stale autosave cannot replace a completed tutor draft or revive a saved note', async t => {
@@ -189,7 +221,9 @@ test('unfinished tutor chats resume per lesson; finishing closes chat for the wh
   assert.equal(originalSession.props.composer, 'unsent text');
 
   const generated = 'My low serves landed wide. Next lesson I want to practise aiming closer to the line.';
-  originalSession.props.onFinish(generated, history, 1);
+  originalSession.props.onFinish(generated, history, 1, readSummary({ practiceTopics: [generated], coachReminders: [], aiSuggestions: ['Slow down.'] }));
+  assert.equal(page.data.current.step, 'summary');
+  assert.deepEqual(page.data.current.includedSuggestions, []);
   const hasChatEntry = editor => editor.render().some(n => n.type === 'button' && [chatButtonLabel, resumeButtonLabel].includes(editor.string(n)));
   assert.equal(page.data.current.originalText, generated);
   assert.equal(page.data.current.chatFinished, true);
@@ -210,7 +244,7 @@ test('unfinished tutor chats resume per lesson; finishing closes chat for the wh
   const edited = generated + ' I will slow the swing down.';
   restored.input('capture-text', edited);
   assert.equal(hasChatEntry(restored), false);
-  await restored.button('Save note');
+  await restored.button('Save');
   assert.equal(savedText, edited);
 });
 
@@ -222,7 +256,7 @@ test('restored written and transcribed words can be edited and saved in the stan
   page.render(); await tick();
   assert.equal(page.render().find(n => n.props.id === 'capture-text').props.value, draft.originalText);
   page.input('capture-text', draft.originalText + ' Edited.');
-  await page.button('Save note');
+  await page.button('Save');
   assert.equal(savedText, 'Written.\n\nTranscribed voice. Edited.');
   assert.deepEqual(page.left, ['/notes/saved?from=%2Flessons%2Ffirst']);
 });
@@ -244,11 +278,11 @@ test('editing during a pending summary drops late data; failed save retains the 
   await pending;
   assert.equal(page.data.current.step, 'capture');
   assert.equal(page.data.current.editedPracticeTopics, '');
-  await page.button('Save note');
+  await page.button('Save');
   assert.ok(page.render().some(n => page.string(n).includes('Retry saving.')));
   assert.equal(page.data.current.originalText, 'A different practice');
   fail = false;
-  await page.button('Save note');
+  await page.button('Save');
   assert.deepEqual(page.left, ['/notes/saved?from=%2Fnotes']);
 });
 

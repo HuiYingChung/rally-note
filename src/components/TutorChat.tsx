@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { MAX_REFLECTION_ROUNDS, REFLECTION_GREETING, formatChatAsNote } from '@/lib/reflection-text';
+import { MAX_REFLECTION_ROUNDS, REFLECTION_GREETING, mergeLearnerContributions } from '@/lib/reflection-text';
+import { extractReportedContent, readSummary } from '@/lib/noteCapture';
 import type { ChatMessage, WorkingState } from '@/lib/types';
 
 type ChatDraft = Pick<WorkingState, 'chatHistory' | 'chatRoundCount' | 'chatComposer'>;
@@ -13,7 +14,7 @@ export interface TutorChatProps {
   composer: string;
   onChange: (patch: Partial<ChatDraft>, dirty?: boolean) => void;
   runChatFinish: (task: () => Promise<void>, signal: AbortSignal) => Promise<void>;
-  onFinish: (draftText: string, history: ChatMessage[], roundCount: number) => void;
+  onFinish: (draftText: string, history: ChatMessage[], roundCount: number, review: ReturnType<typeof readSummary>) => void;
   onCancel: () => void;
   disabled?: boolean;
   reducedMotion?: boolean;
@@ -74,14 +75,16 @@ export default function TutorChat({
     async function applyResult() {
       if (controller.signal.aborted) return;
       if (operation === 'chat-note') {
-        onFinish(formatChatAsNote(existingText, turns), turns, roundCount);
+        const text = mergeLearnerContributions(existingText, turns.filter(turn => turn.role === 'learner').map(turn => turn.content));
+        const tutorReplies = turns.filter(turn => turn.role === 'tutor' && turn.content !== REFLECTION_GREETING).map(turn => turn.content);
+        onFinish(text, turns, roundCount, readSummary({ ...extractReportedContent(text), aiSuggestions: tutorReplies }));
         return;
       }
       const response = await fetch(drafting ? '/api/notes/chat-draft' : '/api/notes/reflect', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: controller.signal,
-        body: JSON.stringify(drafting ? { history: turns, existingText } : { history: turns, roundCount }),
+        body: JSON.stringify(drafting ? { history: turns, existingText, review: true } : { history: turns, roundCount }),
       });
       const result = await response.json().catch(() => null);
       if (request.current?.controller !== controller) return;
@@ -90,7 +93,7 @@ export default function TutorChat({
       const text = drafting ? result?.draft : result?.reply;
       if (typeof text !== 'string' || !text.trim()) throw new Error('The service returned an empty response.');
       if (drafting) {
-        onFinish(text, turns, roundCount);
+        onFinish(text, turns, roundCount, readSummary(result?.review));
       } else {
         // A reply only updates the conversation; the learner can keep typing in the meantime.
         onChange({ chatHistory: [...turns, { role: 'tutor', content: text }], chatRoundCount: roundCount + 1 });
@@ -158,7 +161,7 @@ export default function TutorChat({
         )}
       </div>
 
-      {error && !pending && <p className="field-error" role="alert">{error.message}</p>}
+      {error && !pending && <p className="field-error" role="alert">{error.message} {replyFailed ? 'Select Try again to request the reply.' : 'Select Review draft to try again.'} Your messages are still here.</p>}
 
       {!hasShare && existingText.trim() && (
         <div style={{ fontSize: '.9375rem' }}>
@@ -197,14 +200,14 @@ export default function TutorChat({
           {replyFailed ? 'Try again' : 'Get tutor reply'}
         </button>}
         {hasShare && !replyFailed && <button type="button" className="btn-primary" onClick={finish} disabled={!canFinish}>
-          {busyDraft ? 'Creating note…' : 'Finish & create note'}
+          {busyDraft ? 'Preparing draft…' : 'Review draft'}
         </button>}
         {error && hasShare && <>
           <button type="button" className="btn-secondary" disabled={!canFinish || !!pending}
             aria-describedby="chat-note-hint" onClick={() => void submit('chat-note', turnsForNote())}>
             Use this chat as a note
           </button>
-          <p id="chat-note-hint">Includes your messages and any tutor replies. You can edit before saving.</p>
+          <p id="chat-note-hint">Review your words and choose which AI tutor replies to include before saving.</p>
         </>}
         {!replyFailed && <button type="button" className="btn-secondary" onClick={cancel} disabled={disabled}>Cancel chat</button>}
       </div>
