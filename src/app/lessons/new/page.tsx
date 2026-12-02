@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { saveLesson } from '@/lib/db';
 import type { Lesson } from '@/lib/types';
 import { lessonStartMs, now, TIMEZONE, todayLocal } from '@/lib/clock';
-import { safeReturn, withReturn } from '@/lib/navigation';
+import { safeReturn } from '@/lib/navigation';
 import { returnLabel } from '@/lib/navigation-label';
 import { isCalendarDate } from '@/lib/noteViews';
 
@@ -16,11 +16,10 @@ function uid() {
 function NewLessonForm() {
   const router = useRouter();
   const params = useSearchParams();
-  const loggingPast = params.get('mode') === 'past';
-  const origin = safeReturn(params.get('from'), loggingPast ? '/records' : '/calendar');
+  const origin = safeReturn(params.get('from'), params.get('mode') === 'past' ? '/records' : '/calendar');
   const [date, setDate] = useState(() => {
     const preset = params.get('date') ?? '';
-    return loggingPast && isCalendarDate(preset) && preset <= todayLocal() ? preset : '';
+    return isCalendarDate(preset) ? preset : todayLocal();
   });
   const [time, setTime] = useState('');
   const [coach, setCoach] = useState('');
@@ -36,11 +35,8 @@ function NewLessonForm() {
     const ts = now().getTime();
     if (!date.trim()) errs.date = 'Date is required.';
     if (!time.trim()) errs.time = 'Time is required.';
-    if (date && time) {
-      const start = lessonStartMs({ date, time, timezone: TIMEZONE });
-      if (!Number.isFinite(start)) errs.time = 'Choose a valid local lesson time.';
-      else if (loggingPast && start > ts) errs.time = 'Choose a lesson date and time that has already passed.';
-    }
+    const start = lessonStartMs({ date, time, timezone: TIMEZONE });
+    if (date && time && !Number.isFinite(start)) errs.time = 'Choose a valid local lesson time.';
     if (!coach.trim()) errs.coach = 'Coach is required.';
     if (!location.trim()) errs.location = 'Location is required.';
     if (Object.keys(errs).length > 0) { setErrors(errs); return; }
@@ -53,14 +49,14 @@ function NewLessonForm() {
       timezone: TIMEZONE,
       coach: coach.trim(),
       location: location.trim(),
-      planNotes: loggingPast ? undefined : planNotes.trim() || undefined,
-      status: loggingPast ? 'completed' : 'scheduled',
+      planNotes: planNotes.trim() || undefined,
+      status: start <= ts ? 'completed' : 'scheduled',
       createdAt: ts,
       updatedAt: ts,
     };
     try {
       await saveLesson(lesson);
-      router.push(loggingPast ? withReturn('/lessons/' + lesson.id, origin) : origin);
+      router.push(origin);
     } catch {
       setErrors({ form: 'Could not save this lesson. Your entries are still here.' });
       setSaving(false);
@@ -76,11 +72,12 @@ function NewLessonForm() {
   return (
     <main className="page-content">
       <Link href={origin} className="back-link">{returnLabel(origin)}</Link>
-      <h1 className="page-title">{loggingPast ? 'Log a past lesson' : 'Create New Lesson Plan'}</h1>
+      <h1 className="page-title">Add a Lesson</h1>
+      <p className="meta mb-4">Past lessons are logged as completed. Future lessons are scheduled.</p>
       <form onSubmit={handleSubmit} noValidate>
         <div className="form-group">
           <label htmlFor="date">Date</label>
-          <input id="date" type="date" value={date} max={loggingPast ? todayLocal() : undefined} onChange={e => setDate(e.target.value)} aria-required="true" />
+          <input id="date" type="date" value={date} onChange={e => setDate(e.target.value)} aria-required="true" />
           {field('date')}
         </div>
         <div className="form-group">
@@ -98,14 +95,14 @@ function NewLessonForm() {
           <input id="location" type="text" value={location} onChange={e => setLocation(e.target.value)} placeholder="Court / venue" aria-required="true" />
           {field('location')}
         </div>
-        {!loggingPast && <div className="form-group">
+        <div className="form-group">
           <label htmlFor="planNotes">Plan notes (optional)</label>
           <textarea id="planNotes" value={planNotes} onChange={e => setPlanNotes(e.target.value)} rows={3} placeholder="Any focus or goals for this lesson…" />
-        </div>}
+        </div>
         {field("form")}
         <div className="action-stack">
           <button type="submit" className="btn-primary" disabled={saving}>
-            {saving ? 'Saving…' : loggingPast ? 'Save lesson' : 'Save plan'}
+            {saving ? 'Saving…' : 'Save lesson'}
           </button>
           <Link href={origin} className="btn-secondary">Cancel</Link>
         </div>

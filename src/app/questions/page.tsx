@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { changeQuestion, listQuestionsForNote, undoQuestionChange, type QuestionUndo } from '@/lib/question-store';
 import { formatDisplayDate, formatDisplayTime } from '@/lib/clock';
 import { safeReturn, withReturn } from '@/lib/navigation';
+import QuestionAnswer from './QuestionAnswer';
 import styles from './questions.module.css';
 
 type QuestionRow = Awaited<ReturnType<typeof listQuestionsForNote>>[number];
@@ -96,7 +97,7 @@ function QuestionsContent() {
   return (
     <main className={'page-content ' + (undo ? styles.withFeedback : '')}>
       {scope && <Link className="back-link" href={from}>Back to Lesson Note</Link>}
-      <h1 className="page-title">Questions for My Coach</h1>
+      <h1 className="page-title">My Questions</h1>
       {scope && <p className={styles.scope}>From this lesson note · <Link className="btn-link" href="/questions">Show all</Link></p>}
       <Link href={withReturn('/questions/new', current)} className="btn-primary">Add a question</Link>
       {error && <p className="field-error" role="alert">{error}</p>}
@@ -109,6 +110,10 @@ function QuestionsContent() {
           {items.map(q => <article key={q.id} className={'card ' + styles.row}>
             <h3 id={'question-' + q.id}>{q.wording}</h3>
             {q.sourceLesson && <p className={styles.source}>{formatDisplayDate(q.sourceLesson.date)} · {formatDisplayTime(q.sourceLesson.time)}</p>}
+            {q.answer && <p className={styles.answerText}><strong>Coach’s answer</strong>{q.answer}</p>}
+            {q.ties.map(tie => <Link key={tie.noteId} className="btn-link" href={withReturn('/notes/' + encodeURIComponent(tie.noteId), current)}>
+              View note · {formatDisplayDate(tie.lesson.date)} · {formatDisplayTime(tie.lesson.time)}
+            </Link>)}
             <button type="button" role="switch" id={'question-status-' + q.id} className={styles.statusSwitch}
               aria-label="Open or Resolved" aria-checked={status === 'resolved'}
               aria-describedby={'question-' + q.id + ' status-label-' + q.id} aria-disabled={busy}
@@ -120,6 +125,7 @@ function QuestionsContent() {
               <span className={styles.switchTrack} aria-hidden="true" />
               <span id={'status-label-' + q.id}>{status === 'open' ? 'Open' : 'Resolved'}</span>
             </button>
+            {status === 'resolved' && <QuestionAnswer question={q} disabled={busy} />}
             <button type="button" className="btn-link" disabled={busy}
               onClick={() => void act(async () => {
                 const removal = await changeQuestion(q.id, 'remove');

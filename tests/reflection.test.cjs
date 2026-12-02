@@ -153,3 +153,26 @@ test('live draft can retry a copied opening sentence and keeps a distinct learne
   assert.deepEqual(await makeDraft(), validDraft);
   assert.equal(chat.mock.callCount(), 2);
 });
+
+test('chat review keeps learner observations, reported feedback and optional AI advice apart', async t => {
+  const mode = process.env.APP_AI_MODE;
+  process.env.APP_AI_MODE = 'fixture';
+  t.after(() => { if (mode === undefined) delete process.env.APP_AI_MODE; else process.env.APP_AI_MODE = mode; });
+  const { POST } = require('../src/app/api/notes/chat-draft/route');
+  const original = 'I practiced serves.';
+  const feedback = 'My coach said to change my grip.';
+  const request = new Request('http://localhost/api/notes/chat-draft', { method: 'POST', body: JSON.stringify({
+    existingText: original, review: true, history: [
+      { role: 'learner', content: feedback },
+      { role: 'tutor', content: 'Try warming up with a target.' }
+    ]
+  }) });
+  const response = await POST(request);
+  assert.equal(response.status, 200);
+  const { draft, review } = await response.json();
+  assert.ok(draft.includes(original) && draft.includes(feedback));
+  assert.ok(!draft.includes('target'));
+  assert.deepEqual(review.practiceTopics, [original]);
+  assert.deepEqual(review.coachReminders, [feedback]);
+  assert.ok(review.aiSuggestions.length > 0);
+});

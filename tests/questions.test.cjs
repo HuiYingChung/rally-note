@@ -2,7 +2,8 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { database } = require('./memory-database.cjs');
 const dbModule = require('../src/lib/db');
-const { saveCoachQuestion, changeQuestion, undoQuestionChange, listQuestionsForNote, assignPendingQuestion } = require('../src/lib/question-store');
+const { saveCoachQuestion, changeQuestion, undoQuestionChange, listQuestionsForNote, assignPendingQuestion,
+  saveQuestionAnswer, getSavedAnswerLinks, getAnswerDestinations } = require('../src/lib/question-store');
 
 const at = Date.parse('2026-11-17T18:00:00Z');
 const lesson = id => ({ id, date: '2026-11-20', time: '10:00', timezone: 'America/Chicago',
@@ -47,7 +48,7 @@ test('status changes sync every linked note and only removal offers Undo', async
   assert.equal((await listQuestionsForNote('archive'))[0].id, q.id);
   assert.equal(await changeQuestion(q.id, 'resolved', at), null);
   const hidden = await changeQuestion(q.id, 'remove', at);
-  assert.equal(hidden.message, 'Removed from list. Kept as resolved in lesson notes.');
+  assert.equal(hidden.message, 'Removed from list.');
   assert.equal((await listQuestionsForNote('archive')).length, 0);
   for (const scope of ['origin', 'archive']) {
     assert.deepEqual(db.state.noteQuestionLinks.get(scope + ',submission'), { noteId: scope, questionId: q.id, wording: q.wording, status: 'resolved' });
@@ -61,7 +62,7 @@ test('status changes sync every linked note and only removal offers Undo', async
   assert.equal(db.state.coachQuestions.get(q.id).status, 'open');
   for (const scope of ['origin', 'archive']) assert.equal(db.state.noteQuestionLinks.get(scope + ',submission').status, 'open');
   const hiddenOpen = await changeQuestion(q.id, 'remove', at);
-  assert.match(hiddenOpen.message, /Kept as open/);
+  assert.equal(hiddenOpen.message, 'Removed from list.');
   assert.equal(db.state.noteQuestionLinks.size, 2);
   assert.equal((await listQuestionsForNote()).find(v => v.id === 'new').sourceNoteId, undefined);
 });
@@ -108,4 +109,58 @@ test('failed source association rolls back the question so the same form can ret
   await saveCoachQuestion(draft, at);
   assert.equal(db.state.coachQuestions.size, 1);
   assert.equal(db.state.noteQuestionLinks.size, 1);
+});
+
+test('an answer stays on its resolved question until the user chooses an exact lesson note', async t => {
+  const db = setup(t);
+  await saveCoachQuestion(draft, at);
+  await assert.rejects(saveQuestionAnswer('submission', 'Move forward.'), /no longer in Resolved/);
+  await changeQuestion('submission', 'resolved', at);
+  await assert.rejects(saveQuestionAnswer('submission', '  '), /Enter the coach/);
+  await saveQuestionAnswer('submission', '  Move forward.  ');
+  assert.equal((await listQuestionsForNote())[0].answer, 'Move forward.');
+  assert.deepEqual(await getSavedAnswerLinks(), []);
+  await assert.rejects(saveQuestionAnswer('submission', 'Wrong target', { lessonId: 'a' }), /choose one/);
+  await assert.rejects(saveQuestionAnswer('submission', 'Wrong target', { lessonId: 'b', noteId: 'sibling' }), /no longer available/);
+  assert.equal(db.state.coachQuestions.get('submission').answer, 'Move forward.');
+  const target = { lessonId: 'a', noteId: 'sibling' };
+  await saveQuestionAnswer('submission', 'Move forward.', target);
+  await saveQuestionAnswer('submission', 'Step toward the net.', target);
+  const linked = await getSavedAnswerLinks('sibling');
+  assert.deepEqual(linked, [{ noteId: 'sibling', questionId: 'submission', wording: 'Who covers the net?',
+    answer: 'Step toward the net.', status: 'resolved' }]);
+  assert.deepEqual(await getSavedAnswerLinks('origin'), []);
+  assert.deepEqual((await listQuestionsForNote('sibling'))[0].ties.map(tie => tie.noteId), ['sibling']);
+  assert.equal(db.state.lessonNotes.get('sibling').originalText, 'sibling');
+  const removal = await changeQuestion('submission', 'remove', at);
+  assert.equal(removal.message, 'Removed from list. The answer is saved in your notes.');
+  assert.deepEqual(await getSavedAnswerLinks('sibling'), linked);
+  assert.equal(await undoQuestionChange(removal, at), true);
+});
+
+test('tying to a lesson without a note creates a single searchable note atomically across retries', async t => {
+  const db = setup(t);
+  await saveCoachQuestion(draft, at);
+  await changeQuestion('submission', 'resolved', at);
+  const save = () => saveQuestionAnswer('submission', 'Hold the backhand grip.', { lessonId: 'b' });
+  db.failWrite = 'noteQuestionLinks';
+  await assert.rejects(save(), /Write failed/);
+  assert.equal(db.state.lessonNotes.size, 3);
+  assert.equal(db.state.coachQuestions.get('submission').answer, undefined);
+  db.failWrite = '';
+  await Promise.all([save(), save()]);
+  assert.equal(db.state.lessonNotes.size, 4);
+  const [tie] = await getSavedAnswerLinks();
+  assert.equal(db.state.lessonNotes.get(tie.noteId).lessonId, 'b');
+  assert.equal((await getAnswerDestinations()).notes.find(note => note.id === tie.noteId).label, draft.wording.trim());
+  await saveQuestionAnswer('submission', 'Move your thumb.');
+  assert.equal((await getSavedAnswerLinks())[0].answer, 'Move your thumb.');
+  await saveQuestionAnswer('submission', 'Move your thumb.', { lessonId: 'a', noteId: 'origin' });
+  await saveCoachQuestion({ ...draft, id: 'duplicate' }, at);
+  assert.equal((await getSavedAnswerLinks('origin'))[0].answer, 'Move your thumb.');
+  await saveQuestionAnswer('submission', 'Use a relaxed grip.');
+  assert.deepEqual((await getSavedAnswerLinks()).map(link => link.answer), ['Use a relaxed grip.', 'Use a relaxed grip.']);
+  db.state.lessons.get('b').status = 'cancelled';
+  assert.deepEqual((await getAnswerDestinations()).lessons.map(lesson => lesson.id), ['a']);
+  await assert.rejects(save(), /lesson is no longer available/);
 });

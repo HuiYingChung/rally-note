@@ -4,9 +4,9 @@ import { usePathname } from 'next/navigation';
 
 const tabs = [
   { href: '/calendar', label: 'Calendar', path: 'M4 6h16v14H4z M8 3v5m8-5v5M4 10h16' },
+  { href: '/records', label: 'Lessons', path: 'M3 20h18M5 16v-4m6 4V4m6 12V8' },
   { href: '/notes', label: 'Notes', path: 'M6 3.5h13V21H6z M4 7h4m-4 5h4m-4 5h4m2-10h6m-6 4h6' },
-  { href: '/records', label: 'Records', path: 'M3 20h18M5 16v-4m6 4V4m6 12V8' },
-  { href: '/questions', label: 'Questions',
+  { href: '/questions', label: 'My Questions',
     path: 'M20.5 10.5a7 7 0 0 1-7 7H9l-5.5 3v-6a7 7 0 0 1-1-4 7 7 0 0 1 7-7h4a7 7 0 0 1 7 7Z M7 10.5h.01m4.49 0h.01m4.49 0h.01' },
 ];
 

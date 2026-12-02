@@ -4,6 +4,8 @@ import { useRouter } from 'next/navigation';
 import { deleteWorkingState, getNote, getWorkingState, saveWorkingState } from '@/lib/db';
 import { captureNoteId, captureOriginal, captureOrigin, newCaptureDraft, type CaptureDraft } from '@/lib/noteCapture';
 import { safeReturn, withReturn } from '@/lib/navigation';
+import { todayLocal } from '@/lib/clock';
+import { isCalendarDate } from '@/lib/noteViews';
 import type { WorkingState } from '@/lib/types';
 
 type BackHandler = (target?: string) => void;
@@ -92,7 +94,8 @@ export function useNoteCaptureDraft(onBack: BackHandler) {
       draftId = restored?.id || 'capture-' + (window.crypto.randomUUID?.() ?? (Date.now().toString(36) + '-' + Math.random().toString(36).slice(2)));
       const initial = restored || newCaptureDraft(draftId, lessonId, safeReturn(from, fallback));
       const entryDay = url.searchParams.get('date');
-      if (!restored && entryDay && /^\d{4}-\d{2}-\d{2}$/.test(entryDay)) initial.selectedDay = entryDay;
+      if (!restored && entryDay && isCalendarDate(entryDay)) initial.selectedDay = entryDay;
+      if (!initial.selectedDay && !initial.chosenLessonId) initial.selectedDay = todayLocal();
       initial.entryContext = safeReturn(initial.entryContext, '/notes');
       // Older voice drafts stored a second text field. Restore both in the current editor.
       if (initial.step === 'transcript' || (initial.step === 'capture' && initial.acceptedTranscript?.trim())) {

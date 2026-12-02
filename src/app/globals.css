@@ -36,6 +36,8 @@ body:has(.pilot-masthead) > .app-masthead { display: none; }
 .pilot-wordmark {
   display: inline-flex;
   align-items: center;
+  min-height: 44px;
+  text-decoration: none;
   gap: .25rem;
   color: var(--court);
   font-size: 1.55rem;
@@ -75,7 +77,7 @@ small { font-size: .9375rem; }
 label, legend { display: block; margin-bottom: .25rem; font-size: 1rem; font-weight: 600; }
 fieldset { min-width: 0; }
 textarea, select, input { max-width: 100%; font-family: inherit; font-size: 1rem; }
-textarea, select, input:is([type=text], [type=date], [type=time]) {
+textarea, select, input:is([type=text], [type=search], [type=date], [type=time]) {
   display: block;
   width: 100%;
   min-width: 0;
@@ -86,7 +88,7 @@ textarea, select, input:is([type=text], [type=date], [type=time]) {
   background: var(--paper);
 }
 textarea { border-radius: 0; line-height: 1.5; resize: vertical; }
-input:is([type=text], [type=date], [type=time]), select { border-radius: 0; }
+input:is([type=text], [type=search], [type=date], [type=time]), select { border-radius: 0; }
 input:is([type=checkbox], [type=radio]) { accent-color: var(--court); }
 ::placeholder { color: var(--court); opacity: 1; }
 .field-error, .error-text, p[role="alert"] { color: #757575; }

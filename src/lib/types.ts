@@ -21,6 +21,9 @@ export interface Lesson {
 
 export interface LessonNote {
   id: string;
+  /** Selected local date. Earlier linked notes derive this from their lesson. */
+  date?: string;
+  aiSuggestions?: string[];
   lessonId: string;
   kind: NoteKind;
   originalText: string;
@@ -35,6 +38,7 @@ export interface LessonNote {
 export interface CoachQuestion {
   id: string;
   wording: string;
+  answer?: string;
   status: QuestionStatus;
   listVisible: boolean;
   sourceNoteId?: string;
@@ -47,6 +51,7 @@ export interface NoteQuestionLink {
   noteId: string;
   questionId: string;
   wording: string; // snapshot at time of link
+  answer?: string; // present only when the user ties the coach's answer to this note
   status: QuestionStatus; // last displayed status
 }
 
@@ -97,6 +102,10 @@ export interface WorkingState extends TutorConversation {
   chatFinished?: boolean;
   step: 'pick-lesson' | 'capture' | 'transcript' | 'summary' | 'chat';
   chosenLessonId?: string;
+  selectedDay?: string;
+  newLesson?: { time: string; coach: string; location: string };
+  aiSuggestions?: string[];
+  includedSuggestions?: string[];
   originalText: string;
   acceptedTranscript?: string;
   editedPracticeTopics: string;

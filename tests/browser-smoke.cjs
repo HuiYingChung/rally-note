@@ -108,7 +108,7 @@ async function pageDriver(wsUrl, origin) {
   async function click(text, scope) {
     await wait((name, rowText) => {
       const root = rowText ? [...document.querySelectorAll('article, .card')].find(row => row.innerText.includes(rowText)) : document;
-      const control = [...(root?.querySelectorAll('a, button') || [])].find(el => el.innerText.trim() === name && el.getClientRects().length && !el.disabled);
+      const control = [...(root?.querySelectorAll('a, button, summary, label') || [])].find(el => el.innerText.trim() === name && el.getClientRects().length && !el.disabled);
       if (control) control.click();
       return !!control;
     }, text, scope);
@@ -146,21 +146,23 @@ async function scenarios(p) {
   const source = '/notes/note-nov06-doubles';
   const seeded = 'How much space should I leave between my partner and me in defence?';
   await p.go(source);
-  await p.shows(seeded);
   await p.shows('Doubles defence. I kept drifting behind my partner');
-  console.log('PASS fresh deep link seeds the source note and its linked question');
+  assert.equal(await p.evaluate(() => document.body.innerText.includes('Questions for my coach')), false);
+  await p.click('RallyNote');
 
-  await p.go('/calendar');
   const today = await p.wait(() => {
     const chicagoDate = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Chicago' });
-    const selected = document.querySelector('button[aria-current="date"]')?.getAttribute('aria-label');
+    const selected = document.querySelector('a[aria-current="date"]')?.getAttribute('aria-label');
     return selected?.split(',')[0] === chicagoDate && chicagoDate;
   });
-  await p.click('View practice focus and questions');
+  assert.deepEqual(await p.evaluate(() => [...document.querySelectorAll('nav[aria-label="Main navigation"] a')].map(a => a.innerText.trim())),
+    ['Calendar', 'Lessons', 'Notes', 'My Questions']);
+  assert.deepEqual(await p.evaluate(() => [...document.querySelectorAll('main .action-stack a')].map(a => a.textContent)), ['Add a Lesson', 'Create a Note']);
+  await p.go('/lessons/lesson-nov20-2026/brief');
   await p.shows('From past lesson notes');
   await p.wait(() => !!document.querySelector('section[aria-labelledby="past-lesson-notes"] a[href^="/notes/"]'));
   await p.shows(seeded);
-  console.log('PASS calendar opens on the current Chicago date and the upcoming brief includes source notes and a coach question');
+  console.log('PASS masthead, tab order, Chicago calendar and a bookmarked brief with source notes');
 
   const topic = '/topics/topic-doublesdefence';
   await p.go(topic);
@@ -173,12 +175,13 @@ async function scenarios(p) {
   const newNotes = [];
   for (const [session, wording] of [['lesson-nov17a-2026', 'Morning return practice'], ['lesson-nov17b-2026', 'Evening defence practice']]) {
     await p.go('/lessons/' + session);
-    await p.click('Add lesson note');
+    await p.click('Create a Note');
     await p.field('#capture-text', wording);
-    await p.click('Save note');
+    await p.click('Save');
     await p.wait(() => location.pathname.startsWith('/notes/') && location.pathname !== '/notes/new' && Boolean(document.querySelector('.page-title')));
     await p.shows(wording);
-    await p.click('Edit');
+    await p.click('Note actions');
+    await p.click('Edit note');
     await p.field('#edit-note', wording + ' revised');
     await p.click('Save changes');
     await p.shows(wording + ' revised');
@@ -197,19 +200,21 @@ async function scenarios(p) {
   const scheduledDate = scheduled.toISOString().slice(0, 10);
   const recordsUrl = '/records?date=' + scheduledDate + '&status=scheduled';
   await p.go(recordsUrl);
-  await p.click('Schedule a lesson');
-  await p.shows('Back to Lesson Records');
+  await p.click('Add a Lesson');
+  await p.shows('Back to Lessons');
   await p.click('Cancel');
   await p.wait(path => location.pathname + location.search === path, recordsUrl);
-  await p.click('Schedule a lesson');
-  await p.field('#date', scheduledDate);
+  await p.go('/calendar?date=' + scheduledDate);
+  await p.shows('No notes or lessons for this date');
+  await p.click('Add a Lesson');
+  await p.wait(day => document.querySelector('#date')?.value === day, scheduledDate);
   await p.field('#time', '10:15');
   await p.field('#coach', 'Smoke coach');
   await p.field('#location', 'Smoke court');
-  await p.click('Save plan');
-  await p.wait(path => location.pathname + location.search === path, recordsUrl);
+  await p.click('Save lesson');
+  await p.wait(path => location.pathname + location.search === path, '/calendar?date=' + scheduledDate);
   await p.wait(() => {
-    const record = [...document.querySelectorAll('li a')].find(link => link.innerText.includes('Smoke court'));
+    const record = [...document.querySelectorAll('a.record-row')].find(link => link.innerText.includes('Smoke court'));
     if (!record) return false;
     record.click();
     return true;
@@ -244,28 +249,23 @@ async function scenarios(p) {
   await waitForSwitch('resolved', true);
   await waitForSwitch('open', true);
   await waitForSwitch('resolved');
-  await p.go(source);
-  await p.shows(wording);
   await p.go('/questions');
   await waitForSwitch('resolved');
   await p.click('Remove from list', wording);
-  await p.shows('Kept as resolved in lesson notes.');
-  await p.go(source);
-  await p.shows(wording);
-  await p.wait(w => [...document.querySelectorAll('.status-resolved')].some(s => s.parentElement.innerText.includes(w)), wording);
+  await p.shows('Removed from list.');
   await p.go('/questions');
   await p.click('Undo');
   await waitForSwitch('resolved');
   await p.wait(w => [...document.querySelectorAll('article')].filter(row => row.innerText.includes(w)).length === 1, wording);
-  console.log('PASS contextual question → no match → save, remove, retain on source and Undo');
+  console.log('PASS contextual question, source lookup, save, resolve, remove and Undo');
 
   await p.go(futureRecord);
-  await p.click('Record cancellation');
+  await p.click('Cancel');
   await p.click('Save cancellation');
   await p.click('View cancellation note');
   await p.shows('Cancelled Lesson Note');
-  await p.shows(wording);
-  await p.click('Edit');
+  await p.click('Note actions');
+  await p.click('Edit note');
   await p.click('Delete note');
   await p.click('Keep note');
   await p.click('Delete note');
@@ -278,29 +278,123 @@ async function scenarios(p) {
   await p.go('/records/cancellations');
   await p.click('View lesson record');
   await p.wait(id => location.pathname === '/lessons/' + id, lessonId);
-  await p.go(source);
-  await p.shows(wording);
-  console.log('PASS cancellation archives resolved wording; deleting the archive preserves the event and original note');
+  await p.go('/calendar?date=' + scheduledDate);
+  await p.shows('No notes or lessons for this date');
+  console.log('PASS cancelled session stays in history and leaves its calendar date empty');
 
   const pastDate = '2020-01-15';
   const completedRecords = '/records?date=' + pastDate + '&status=completed';
   await p.go(completedRecords);
-  await p.click('Log a past lesson');
+  await p.click('Add a Lesson');
   await p.wait(day => document.querySelector('#date')?.value === day, pastDate);
-  await p.field('#date', scheduledDate);
   await p.field('#time', '09:30');
   await p.field('#coach', 'Past lesson coach');
   await p.field('#location', 'Past lesson court');
   await p.click('Save lesson');
-  await p.shows('Choose a lesson date and time that has already passed.');
-  await p.field('#date', pastDate);
-  await p.click('Save lesson');
-  await p.shows('Completed');
-  await p.shows('Add lesson note');
-  await p.click('Back to Lesson Records');
   await p.wait(path => location.pathname + location.search === path, completedRecords);
   await p.shows('Past lesson court');
-  console.log('PASS Records rejects a future backfill and opens a completed lesson ready for notes');
+  await p.shows('Completed');
+  console.log('PASS the same lesson form logs a completed lesson and preserves the list filter');
+}
+
+async function dateNotesAndAnswers(p) {
+  const today = await p.evaluate(() => new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Chicago' }));
+  const past = new Date(today + 'T12:00:00Z');
+  past.setUTCDate(past.getUTCDate() - 3);
+  const date = past.toISOString().slice(0, 10);
+  const monthUrl = '/calendar?month=' + date.slice(0, 7);
+  const dayUrl = '/calendar?date=' + date;
+  const clickDate = async () => {
+    await p.wait(path => {
+      const cell = [...document.querySelectorAll('a')].find(a => a.pathname + a.search === path);
+      if (cell) cell.click();
+      return !!cell;
+    }, dayUrl);
+    await p.wait(path => location.pathname + location.search === path &&
+      !!document.querySelector('a[href^="/notes/new?date="]'), dayUrl);
+  };
+  await p.go(monthUrl);
+  await clickDate();
+  await p.shows('No notes or lessons for this date');
+  await p.click('Create a Note');
+  const observation = 'Backhand practice with a friend at the park.';
+  await p.field('#capture-text', observation);
+  await p.click('Save');
+  await p.shows('Saved note');
+  await p.click('Back to Calendar');
+  await p.wait(path => location.pathname + location.search === path, dayUrl);
+  await p.shows(observation);
+  await p.shows('No lessons for this date');
+  await p.click('Back to Calendar');
+  await p.wait(iso => !!document.querySelector('a[aria-label="' + iso + ', 1 note"]'), date);
+  await clickDate();
+  await p.click('Create a Note');
+  const linkedText = 'We practiced recovering to the center after a lift.';
+  await p.wait(iso => new URLSearchParams(location.search).get('date') === iso && !!document.querySelector('#capture-text'), date);
+  await p.field('#capture-text', linkedText);
+  await p.click('Add missing lesson');
+  await p.field('#inline-lesson-time', '14:00');
+  await p.field('#inline-lesson-coach', 'Coach Lee');
+  await p.field('#inline-lesson-location', 'West Gym');
+  assert.equal(await p.evaluate(() => document.querySelector('#capture-text').value), linkedText);
+  await p.click('Save');
+  await p.shows('Saved note');
+  await p.shows(linkedText);
+  const linkedPath = await p.evaluate(() => location.pathname);
+  await p.go(dayUrl);
+  await p.shows('West Gym');
+  await p.shows(linkedText);
+  console.log('PASS notes on empty dates persist, and adding a missing lesson preserves the note');
+
+  const question = 'How low should my short serve cross the net?';
+  const answer = 'Aim for the yellow ribbon during the serve drill.';
+  await p.click('My Questions');
+  await p.click('Answer', question);
+  await p.field('form textarea', answer);
+  await p.click('Save answer');
+  await p.shows('Answer saved.');
+  await p.go('/questions');
+  await p.shows(answer);
+  await p.click('Tie to a lesson', question);
+  await p.wait(() => {
+    const picker = document.querySelector('button[aria-label^="Lesson date,"]');
+    if (picker) picker.click();
+    return !!picker;
+  });
+  const dayLabel = past.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+  const choose = label => p.evaluate(text => {
+    const button = [...document.querySelectorAll('button[aria-label]')].find(b => b.getAttribute('aria-label').startsWith(text));
+    if (button) button.click();
+    return !!button;
+  }, label);
+  if (!await choose(dayLabel)) {
+    await choose('Previous month');
+    await p.wait(text => [...document.querySelectorAll('button[aria-label]')].some(b => b.getAttribute('aria-label').startsWith(text)), dayLabel);
+    assert.ok(await choose(dayLabel));
+  }
+  await p.shows('West Gym');
+  await p.click('Save to note');
+  await p.shows('Question and answer saved to the lesson note.');
+  await p.click('Notes');
+  await p.field('input[type="search"]', 'yellow ribbon');
+  await p.wait(path => {
+    const matches = [...document.querySelectorAll('a.note-row')];
+    return matches.length === 1 && matches[0].pathname === path;
+  }, linkedPath);
+  const visibleUrls = () => p.evaluate(() => [location.href, ...[...document.querySelectorAll('a')].map(a => a.href)]);
+  assert.ok((await visibleUrls()).every(url => !/yellow|ribbon/i.test(url)), 'keep the search term out of the address and return links');
+  await p.evaluate(() => document.querySelector('a.note-row').click());
+  await p.shows(question);
+  await p.shows(answer);
+  assert.ok((await visibleUrls()).every(url => !/yellow|ribbon/i.test(url)));
+  await p.click('Back to Notes');
+  await p.wait(path => document.querySelector('#notes-search')?.value === 'yellow ribbon' &&
+    document.querySelectorAll('a.note-row').length === 1 && document.querySelector('a.note-row').pathname === path, linkedPath);
+  await p.click('Calendar');
+  await p.shows('Next lesson');
+  await p.click('Notes');
+  await p.wait(() => document.querySelector('#notes-search')?.value === '' && document.querySelectorAll('a.note-row').length > 1);
+  console.log('PASS tied coach answers are searchable; Back restores the private search and a fresh Notes visit clears it');
 }
 
 async function teachingCardsFromMixedLanguageNotes(p) {
@@ -329,9 +423,9 @@ async function teachingCardsFromMixedLanguageNotes(p) {
 
   const note = '雙打 rotation。練習雙打輪轉，也練接殺練習。';
   await p.go('/lessons/lesson-nov17a-2026');
-  await p.click('Add lesson note');
+  await p.click('Create a Note');
   await p.field('#capture-text', note);
-  await p.click('Save note');
+  await p.click('Save');
   await p.click('Find related concepts');
   const rotation = await readCard();
   assert.match(rotation.title, /doubles rotation/i);
@@ -380,14 +474,14 @@ async function chatTutor(p) {
   const reflectRoute = '/api/notes/reflect';
   const draftRoute = '/api/notes/chat-draft';
   const chatButton = 'Chat with your AI tutor (optional)';
-  const finishButton = 'Finish & create note';
+  const finishButton = 'Review draft';
   const composer = '#tutor-composer';
   const greeting = "Hi! What's one moment from this lesson you'd like to talk through?";
   const requestStart = p.apiRequests.length;
 
   async function openEditor(lesson = 'lesson-nov17a-2026') {
     await p.go('/lessons/' + lesson);
-    await p.click('Add lesson note');
+    await p.click('Create a Note');
     await p.wait(() => !!document.querySelector('#capture-text'));
   }
   async function openChat(label = chatButton) {
@@ -408,7 +502,7 @@ async function chatTutor(p) {
     await p.click('Send');
   }
   async function checkChatFinished() {
-    await p.shows('Chat complete. Review your note before saving.');
+    await p.shows('Review AI draft');
     assert.equal(await p.evaluate(names => [...document.querySelectorAll('button')].some(b => names.includes(b.textContent.trim())), [chatButton, 'Resume chat']), false);
   }
   async function finishDraft() {
@@ -429,11 +523,29 @@ async function chatTutor(p) {
   await p.shows(chatButton);
   await p.shows('Answer up to three follow-up questions');
   await p.field('#capture-text', 'Morning return practice direct save');
-  await p.click('Save note');
+  await p.click('Save');
   await p.shows('Morning return practice direct save');
   await p.wait(() => location.pathname.startsWith('/notes/') && location.pathname !== '/notes/new');
   assert.deepEqual(p.apiRequests.slice(requestStart), []);
   console.log('PASS direct type-and-save makes zero AI calls');
+
+  await openEditor();
+  const observation = 'My backhand return landed short.';
+  const feedback = 'My coach said to contact the shuttle earlier.';
+  await p.field('#capture-text', observation + ' ' + feedback);
+  await p.click('Generate AI summary');
+  await p.shows('Review AI draft');
+  assert.deepEqual(await p.evaluate(() => [
+    document.querySelector('#capture-topics').value, document.querySelector('#capture-reminders').value,
+    document.querySelector('input[type="checkbox"]').checked,
+  ]), [observation, feedback, false]);
+  const suggestion = await p.evaluate(() => document.querySelector('input[type="checkbox"]').parentElement.innerText.trim());
+  await p.click('Save');
+  await p.shows('Saved note');
+  await p.shows(feedback);
+  assert.equal(await p.evaluate(text => document.body.innerText.includes(text), suggestion), false);
+  console.log('PASS draft review separates observations and coach feedback; unselected AI advice stays out of the saved note');
+  const afterSummary = p.apiRequests.length;
 
   // Open from the existing editor by keyboard and exercise the normal-motion introduction.
   const original = 'We both went for the shot down the middle.';
@@ -452,7 +564,7 @@ async function chatTutor(p) {
   await p.click('Cancel chat');
   await p.wait(() => !!document.querySelector('#capture-text'));
   assert.equal(await p.evaluate(() => document.querySelector('#capture-text').value), original);
-  assert.deepEqual(p.apiRequests.slice(requestStart), []);
+  assert.deepEqual(p.apiRequests.slice(afterSummary), []);
   console.log('PASS keyboard opens the tutor at 390px; opening and cancelling preserve the original note with zero AI calls');
 
   await setMotion('reduce');
@@ -473,6 +585,7 @@ async function chatTutor(p) {
   } finally { release(); }
   assert.equal(earlyDraft.split(original).length - 1, 1, 'retain the overlapping original sentence once');
   assert.ok(earlyDraft.includes('on my forehand') && earlyDraft.includes(earlyAnswer), 'include expanded note and unsent words');
+  await p.click('Original note');
   await p.field('#capture-text', earlyDraft + ' (edited)');
   const callsAfterFinish = p.apiRequests.length;
   await p.evaluate(() => { document.documentElement.dataset.beforeSmokeRefresh = 'yes'; });
@@ -481,7 +594,7 @@ async function chatTutor(p) {
   await checkChatFinished();
   assert.equal(await p.evaluate(() => document.querySelector('#capture-text').value), earlyDraft + ' (edited)');
   assert.equal(p.apiRequests.length, callsAfterFinish, 'a finished draft restores without another AI request');
-  await p.click('Save note');
+  await p.click('Save');
   await p.shows(earlyDraft.split(/\s+/).at(-1) + ' (edited)');
   console.log('PASS early Finish includes unsent words and the expanded original once; reduced-motion pending status and editing work');
 
@@ -527,7 +640,7 @@ async function chatTutor(p) {
   for (const tutor of tutorTurns) assert.ok(!fullDraft.includes(tutor.text), 'exclude tutor wording from the saved note');
   assert.deepEqual(p.apiRequests.slice(fromRestore), [reflectRoute, reflectRoute, reflectRoute, draftRoute],
     'resume with the existing round count; final answer makes no fourth request');
-  await p.click('Save note');
+  await p.click('Save');
   await p.wait(() => location.pathname.startsWith('/notes/') && location.pathname !== '/notes/new');
   await p.shows(finalAnswer);
   console.log('PASS three follow-ups across refresh; the final answer reaches the saved note with no fourth request');
@@ -584,19 +697,26 @@ async function chatTutor(p) {
   await p.click(manualButton);
   await checkChatFinished();
   const manualNote = await p.evaluate(() => document.querySelector('#capture-text').value);
-  assert.deepEqual(manualNote.split(/\n+/), [
-    original, 'You: ' + recovered, 'AI tutor: ' + deliveredReply.text, 'You: ' + later, 'You: ' + unsent,
-  ]);
-  await p.click('Save note');
+  for (const text of [original, recovered, later, unsent]) assert.ok(manualNote.includes(text));
+  assert.ok(!manualNote.includes(deliveredReply.text));
+  const contribution = await p.wait(() => {
+    const box = document.querySelector('input[type="checkbox"]');
+    return box && { label: box.parentElement.innerText.trim(), selected: box.checked };
+  });
+  assert.deepEqual(contribution, { label: deliveredReply.text, selected: false });
+  await p.click(deliveredReply.text);
+  await p.click('Save');
   await p.wait(() => location.pathname.startsWith('/notes/') && location.pathname !== '/notes/new');
   const savedManualNote = await p.href();
   await p.go('/notes');
-  await p.shows('Lesson Notes');
+  await p.shows('Create a Note');
   await p.go(savedManualNote);
   await p.wait(() => !!document.querySelector('.pilot-personal .pilot-note-text'));
   assert.equal(await p.evaluate(() => document.querySelector('.pilot-personal .pilot-note-text').textContent), manualNote);
+  await p.shows('AI suggestions');
+  await p.shows(deliveredReply.text);
   assert.deepEqual(p.apiRequests.slice(fromManual), [reflectRoute, reflectRoute], 'manual recovery, save and reopen make no AI calls');
-  console.log('PASS local recovery saves and reopens the original note, delivered tutor reply, sent and unsent learner text in order');
+  console.log('PASS offline recovery keeps learner words and saves an explicitly chosen AI reply separately');
 
   await openEditor();
   await openChat();
@@ -609,7 +729,10 @@ async function chatTutor(p) {
   await p.click(manualButton);
   await checkChatFinished();
   const fallbackNote = await p.evaluate(() => document.querySelector('#capture-text').value);
-  assert.deepEqual(fallbackNote.split(/\n+/), ['You: ' + recovered, 'AI tutor: ' + draftTutorReply]);
+  assert.equal(fallbackNote, recovered);
+  await p.click('Save');
+  await p.shows('Saved note');
+  assert.equal(await p.evaluate(text => document.body.innerText.includes(text), draftTutorReply), false);
   assert.deepEqual(p.apiRequests.slice(fromDraftFailure), [reflectRoute, draftRoute]);
   assert.ok(!p.apiRequests.includes('/api/voice/transcribe'));
   console.log('PASS failed draft generation independently offers offline recovery');
@@ -619,7 +742,7 @@ async function manualSaveAtLimit(p) {
   const note = 'I practiced low serves to the center line.';
   const revision = note + ' My coach asked me to keep the backswing short.';
   await p.go('/lessons/lesson-nov17a-2026');
-  await p.click('Add lesson note');
+  await p.click('Create a Note');
   await p.field('#capture-text', note);
   assert.deepEqual(p.apiRequests, []);
   await p.click('Generate AI summary');
@@ -628,12 +751,12 @@ async function manualSaveAtLimit(p) {
   assert.equal(await p.evaluate(() => document.querySelector('#capture-text').value), note);
 
   await p.field('#capture-text', revision);
-  await p.click('Save note');
+  await p.click('Save');
   await p.wait(() => location.pathname.startsWith('/notes/') && location.pathname !== '/notes/new');
   await p.shows(revision);
   const saved = await p.href();
   await p.go('/notes');
-  await p.shows('Lesson Notes');
+  await p.shows('Create a Note');
   await p.go(saved);
   await p.shows(revision);
   assert.deepEqual(p.apiRequests, ['/api/notes/summarize']);
@@ -658,6 +781,7 @@ async function main() {
       if (process.argv.includes('--quota')) await manualSaveAtLimit(page);
       else {
         await scenarios(page);
+        await dateNotesAndAnswers(page);
         await teachingCardsFromMixedLanguageNotes(page);
         await chatTutor(page);
       }

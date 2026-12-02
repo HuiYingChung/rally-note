@@ -8,6 +8,7 @@ import { effectiveLessonStatus, formatDisplayDate, formatDisplayTime } from '@/l
 import { safeReturn, withReturn } from '@/lib/navigation';
 import { returnLabel } from '@/lib/navigation-label';
 import { useLessonClock } from '@/lib/useLessonClock';
+import { answerPreviews, getSavedAnswerLinks, notePreview } from '@/lib/question-store';
 
 function LessonDetail() {
   const { lessonId } = useParams<{ lessonId: string }>();
@@ -17,6 +18,7 @@ function LessonDetail() {
   const at = useLessonClock();
   const [lesson, setLesson] = useState<Lesson | null>(null);
   const [notes, setNotes] = useState<LessonNote[]>([]);
+  const [previews, setPreviews] = useState(new Map<string, string>());
   const [cancellations, setCancellations] = useState<Cancellation[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -29,10 +31,12 @@ function LessonDetail() {
       getLesson(lessonId),
       getNotesByLesson(lessonId),
       getCancellationsByLesson(lessonId),
-    ]).then(([l, n, c]) => {
+      getSavedAnswerLinks(),
+    ]).then(([l, n, c, links]) => {
       if (!active) return;
       setLesson(l ?? null);
       setNotes(n);
+      setPreviews(answerPreviews(links));
       setCancellations(c);
       setLoading(false);
     }).catch(() => { if (active) { setLoadFailed(true); setLoading(false); } });
@@ -69,14 +73,11 @@ function LessonDetail() {
       {/* Actions based on status */}
       {status === 'scheduled' && (
         <div className="action-stack">
-          <Link href={withReturn(`/lessons/${lessonId}/brief`, recordUrl)} className="btn-primary">
-            View practice focus and questions
-          </Link>
-          <Link href={withReturn(`/lessons/${lessonId}/reschedule`, recordUrl)} className="btn-secondary">
+          <Link href={withReturn(`/lessons/${lessonId}/reschedule`, recordUrl)} className="btn-primary">
             Reschedule
           </Link>
           <Link href={withReturn(`/lessons/${lessonId}/cancel`, recordUrl)} className="btn-secondary">
-            Record cancellation
+            Cancel
           </Link>
         </div>
       )}
@@ -84,7 +85,7 @@ function LessonDetail() {
       {status === 'completed' && (
         <div className="action-stack">
           <Link href={withReturn(`/notes/new?lessonId=${lessonId}`, recordUrl)} className="btn-primary">
-            Add lesson note
+            Create a Note
           </Link>
         </div>
       )}
@@ -96,7 +97,7 @@ function LessonDetail() {
           {notes.map(n => (
             <Link key={n.id} href={withReturn(`/notes/${n.id}`, recordUrl)} className="note-row">
               <h3 className="card-title">{n.practiceTopics || 'Note'}</h3>
-              <p>{n.originalText.slice(0, 100)}{n.originalText.length > 100 ? '…' : ''}</p>
+              <p>{notePreview(n, previews, 100)}</p>
             </Link>
           ))}
         </section>

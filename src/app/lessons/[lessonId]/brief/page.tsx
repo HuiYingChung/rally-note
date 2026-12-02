@@ -25,7 +25,7 @@ function Brief() {
   const current = path + (params.size ? '?' + params.toString() : '');
   const parent = safeReturn(params.get('from'), '/calendar');
   const fromTopic = parent.startsWith('/topics/');
-  const parentLabel = fromTopic ? 'Learning Topic' : parent.startsWith('/questions') ? 'Questions'
+  const parentLabel = fromTopic ? 'Learning Topic' : parent.startsWith('/questions') ? 'My Questions'
     : parent.startsWith('/lessons/') ? 'Lesson Record' : 'Calendar';
   const at = useLessonClock();
   const [data, setData] = useState<BriefData>();

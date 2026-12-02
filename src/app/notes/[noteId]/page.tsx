@@ -3,22 +3,15 @@ import { Suspense, useEffect, useRef, useState } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import PilotWordmark from '@/components/PilotWordmark';
-import { getNote, getLesson, updateNote, deleteNote, getLinksByNote, getQuestion, getCancellationsByLesson } from '@/lib/db';
+import { getNote, getLesson, updateNote, deleteNote, getCancellationsByLesson } from '@/lib/db';
+import { getSavedAnswerLinks } from '@/lib/question-store';
 import type { LessonNote, Lesson, NoteQuestionLink, Cancellation } from '@/lib/types';
-import { nowMs, formatDisplayDate, formatDisplayTime } from '@/lib/clock';
+import { nowMs, toLocalDate, formatDisplayDate, formatDisplayTime } from '@/lib/clock';
 import { learningTopics, topicIdsForText } from '@/lib/knowledge';
 import { noteTextError } from '@/lib/noteViews';
 import { safeReturn, withReturn } from '@/lib/navigation';
 import { returnLabel } from '@/lib/navigation-label';
 import styles from '../note-layout.module.css';
-
-async function questionHistory(id: string) {
-  const links = await getLinksByNote(id);
-  return Promise.all(links.map(async link => {
-    const question = await getQuestion(link.questionId);
-    return question ? { ...link, status: question.status } : link;
-  }));
-}
 
 function NoteContent({ noteId }: { noteId: string }) {
   const router = useRouter();
@@ -29,7 +22,7 @@ function NoteContent({ noteId }: { noteId: string }) {
   const [note, setNote] = useState<LessonNote>();
   const [lesson, setLesson] = useState<Lesson>();
   const [archive, setArchive] = useState<Cancellation>();
-  const [questions, setQuestions] = useState<NoteQuestionLink[]>([]);
+  const [answers, setAnswers] = useState<NoteQuestionLink[]>([]);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState('');
@@ -46,15 +39,15 @@ function NoteContent({ noteId }: { noteId: string }) {
     async function refreshQuestions() {
       const ticket = ++generation;
       try {
-        const rows = await questionHistory(noteId);
-        if (active && ticket === generation) setQuestions(rows);
+        const rows = await getSavedAnswerLinks(noteId);
+        if (active && ticket === generation) setAnswers(rows);
       } catch { if (active) setError('Questions could not be loaded. Reload to try again.'); }
     }
     async function load() {
       try {
         const saved = await getNote(noteId);
         if (!active || !saved) return;
-        const [session, events] = await Promise.all([getLesson(saved.lessonId),
+        const [session, events] = await Promise.all([saved.lessonId ? getLesson(saved.lessonId) : undefined,
           saved.kind === 'cancelled' ? getCancellationsByLesson(saved.lessonId) : Promise.resolve([])]);
         if (!active) return;
         setNote(saved); setLesson(session); setArchive(events.find(c => c.archiveNoteId === saved.id));
@@ -84,7 +77,7 @@ function NoteContent({ noteId }: { noteId: string }) {
   async function commit(remove: boolean) {
     if (!note || inFlight.current) return;
     if (!remove) {
-      const invalid = noteTextError(note.kind, text);
+      const invalid = answers.length ? '' : noteTextError(note.kind, text);
       if (invalid) { setError(invalid); return; }
     }
     inFlight.current = true; setBusy(true); setError('');
@@ -122,11 +115,11 @@ function NoteContent({ noteId }: { noteId: string }) {
   </main>;
 
   const cancelled = note.kind === 'cancelled';
-  const date = archive?.sessionDate || lesson?.date;
+  const date = archive?.sessionDate || lesson?.date || note.date || toLocalDate(new Date(note.createdAt));
   const time = archive?.sessionTime || lesson?.time;
   const personal = note.originalText || note.acceptedTranscript || '';
-  const title = cancelled ? 'Cancelled Lesson Note' : 'Lesson Note';
-  const lessonDate = date && time && <>{formatDisplayDate(date)} · {formatDisplayTime(time)}</>;
+  const title = cancelled ? 'Cancelled Lesson Note' : lesson ? 'Lesson Note' : 'Note';
+  const lessonDate = <>{formatDisplayDate(date)}{time && <> · {formatDisplayTime(time)}</>}</>;
   if (editing) return <main className="page-content">
     {returnLink}
     <h1 className="page-title">{title}</h1>
@@ -156,6 +149,7 @@ function NoteContent({ noteId }: { noteId: string }) {
       {returnLink}
     </div>
     <header className="pilot-heading">
+      <p className={styles.meta}>Saved note</p>
       <h1 className="page-title">{title}</h1>
       {lessonDate && <p className="pilot-meta">
         <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
@@ -163,10 +157,14 @@ function NoteContent({ noteId }: { noteId: string }) {
         </svg>
         <span>{lessonDate}</span>
       </p>}
+      <details className={styles.noteMenu}><summary>Note actions</summary>
+        <button type="button" className="btn-link" onClick={() => edit(note)}>Edit note</button>
+        <button type="button" className="btn-link" onClick={() => setConfirm(true)}>Delete note</button>
+      </details>
     </header>
 
     {(personal || cancelled) && <section className="pilot-section pilot-personal">
-      <h2 className="section-title">{cancelled ? 'My notes' : 'Lesson notes'}
+      <h2 className="section-title">{cancelled ? 'My notes' : 'My note'}
         <svg aria-hidden="true" width="54" height="28" viewBox="0 0 54 28" fill="none" stroke="currentColor">
           <path d="M1 1h52v26H1z M1 3.5h52m-52 21h52M4.5 1v26m45-26v26M19 1v26m16-26v26M27 0v28M1 14h18m16 0h18" />
         </svg>
@@ -174,34 +172,31 @@ function NoteContent({ noteId }: { noteId: string }) {
       <p className="pilot-note-text">{personal || 'No personal notes.'}</p>
     </section>}
 
-    {!cancelled && (note.practiceTopics || note.coachReminders) && <section className="pilot-section pilot-summary">
-      <h2 className="section-title">AI summary</h2>
+    {!cancelled && (note.practiceTopics || note.coachReminders || !!note.aiSuggestions?.length) && <section className="pilot-section pilot-summary">
+      <h2 className="section-title">Reviewed summary</h2>
       {note.practiceTopics && <div className="card pilot-card">
-        <h3>Practice topics</h3>
+        <h3>Lesson observations</h3>
         <p className="pilot-note-text">{note.practiceTopics}</p>
       </div>}
-      <div className="card pilot-card">
-        <h3>Coach reminders</h3>
-        <p className="pilot-note-text">{note.coachReminders || 'No reminders saved.'}</p>
-      </div>
+      {note.coachReminders && <div className="card pilot-card">
+        <h3>Coach feedback</h3><p className="pilot-note-text">{note.coachReminders}</p>
+      </div>}
+      {!!note.aiSuggestions?.length && <div className="card pilot-card">
+        <h3>AI suggestions</h3><ul>{note.aiSuggestions.map(line => <li key={line}>{line}</li>)}</ul>
+      </div>}
     </section>}
 
-    {!cancelled && <Link href={withReturn('/notes/' + encodeURIComponent(noteId) + '/concept', path)} className="btn-primary pilot-concept">
+    {!cancelled && (personal || note.topicIds?.length > 0) && <Link href={withReturn('/notes/' + encodeURIComponent(noteId) + '/concept', path)} className="btn-primary pilot-concept">
       Find related concepts
     </Link>}
 
-    <section className="pilot-section pilot-questions">
-      <h2 className="section-title">Questions for my coach</h2>
-      {questions.length ? questions.map(q => <div key={q.questionId} className="card pilot-card pilot-question">
-        <p>{q.wording}</p>
-        <span className={'pilot-status status-' + q.status}>{q.status === 'open' ? 'Open' : 'Resolved'}</span>
-      </div>) : <p>No saved questions.</p>}
-    </section>
+    {!!answers.length && <section className="pilot-section" aria-label="Saved coach answers">
+      <h2 className="section-title">Coach answers</h2>
+      {answers.map(link => <div className="card pilot-card" key={link.questionId}>
+        <h3>{link.wording}</h3><p className="pilot-note-text">{link.answer}</p>
+      </div>)}
+    </section>}
     {error && <p role="alert" className="field-error">{error}</p>}
-    <div className="pilot-detail-actions">
-      <button className="btn-secondary" onClick={() => edit(note)}>Edit</button>
-      {!cancelled && <Link href={withReturn('/questions?sourceNoteId=' + encodeURIComponent(noteId), path)} className="btn-secondary">Coach questions</Link>}
-    </div>
   </main>;
 }
 

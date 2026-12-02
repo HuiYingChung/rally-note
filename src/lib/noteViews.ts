@@ -1,3 +1,4 @@
+import { toLocalDate } from './clock';
 import type { Lesson, LessonNote } from './types';
 
 export function isCalendarDate(value: string): boolean {
@@ -20,11 +21,15 @@ export function shiftMonth(month: string, offset: number): string {
   return date.toISOString().slice(0, 7);
 }
 
+export function noteDate(note: LessonNote, lessons: ReadonlyMap<string, Lesson>): string {
+  return lessons.get(note.lessonId)?.date || note.date || toLocalDate(new Date(note.createdAt));
+}
+
 export function sortLessonNotes(notes: LessonNote[], lessons: Map<string, Lesson>): LessonNote[] {
   return [...notes].sort((a, b) => {
     const first = lessons.get(a.lessonId);
     const second = lessons.get(b.lessonId);
-    return (second?.date || '').localeCompare(first?.date || '') ||
+    return noteDate(b, lessons).localeCompare(noteDate(a, lessons)) ||
       (second?.time || '').localeCompare(first?.time || '') ||
       b.createdAt - a.createdAt || a.id.localeCompare(b.id);
   });
@@ -34,7 +39,7 @@ export function filterLessonNotes(notes: LessonNote[], lessons: Map<string, Less
   return notes.filter(note => {
     if (lessonId && note.lessonId !== lessonId) return false;
     if (date === 'cancelled') return note.kind === 'cancelled';
-    return !date || lessons.get(note.lessonId)?.date === date;
+    return !date || noteDate(note, lessons) === date;
   });
 }
 

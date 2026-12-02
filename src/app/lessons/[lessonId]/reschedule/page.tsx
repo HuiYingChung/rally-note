@@ -70,7 +70,7 @@ function RescheduleForm() {
   if (loading) return <div className="page-content"><p>Loading…</p></div>;
   if (loadFailed || !lesson) return (
     <div className="page-content">
-      <Link href="/records" className="back-link">Back to Lesson Records</Link>
+      <Link href="/records" className="back-link">Back to Lessons</Link>
       <p className="field-error" role="alert">{loadFailed ? 'Could not load the lesson.' : 'Lesson not found.'}</p>
     </div>
   );

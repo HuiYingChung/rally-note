@@ -9,6 +9,17 @@
 .source, .scope { font-size: .9375rem; }
 .scope { margin-bottom: .75rem; }
 
+.answer { width: 100%; }
+.answerActions { display: flex; flex-wrap: wrap; gap: .4rem 1.3rem; }
+.answerActions button { min-height: 2.75rem; }
+.answerText { white-space: pre-wrap; }
+.answerText strong { display: block; }
+.answerForm {
+  display: grid;
+  gap: .85rem;
+  padding: .75rem 0 1rem;
+}
+
 .statusSwitch {
   display: inline-flex;
   align-items: center;

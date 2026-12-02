@@ -57,7 +57,7 @@ function CancellationForm() {
   if (loading) return <div className="page-content"><p>Loading…</p></div>;
   if (!lesson) return (
     <div className="page-content">
-      <Link href="/records" className="back-link">Back to Lesson Records</Link>
+      <Link href="/records" className="back-link">Back to Lessons</Link>
       <p role="alert">{error || 'Lesson not found.'}</p>
     </div>
   );
