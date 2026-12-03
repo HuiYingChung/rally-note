@@ -135,13 +135,6 @@ function QuestionForm({ sourceId, from, fromConcept, checkingView, formUrl, card
   function update(next: Draft) {
     remember(key, next); setDraft(next); setError('');
   }
-  function acceptSuggestion() {
-    if (draft && !draft.wording && example) {
-      update({ ...draft, wording: example, wordingChosen: true, checked: undefined });
-      field.current?.focus();
-      requestAnimationFrame(() => field.current?.select());
-    }
-  }
   function discard() {
     remember(key);
     router.replace(from);
@@ -206,14 +199,9 @@ function QuestionForm({ sourceId, from, fromConcept, checkingView, formUrl, card
     {context.lesson && <section><h2 className="section-title">From your lesson</h2><p className={styles.source}>{lessonLabel(context.lesson)}</p></section>}
     <form className={styles.questionForm} onSubmit={e => { e.preventDefault(); void save(); }}>
       <div className="form-group">
-        <div className={styles.inputWrap}>
-          <textarea ref={field} id="coach-wording" aria-label="My question" rows={4} value={draft.wording} disabled={saving}
-            onChange={e => update({ ...draft, wording: e.target.value, wordingChosen: true, checked: undefined })}
-            onKeyDown={e => { if (e.key === 'Tab' && !e.shiftKey && !draft.wording && example) { e.preventDefault(); acceptSuggestion(); } }}
-            aria-describedby={!draft.wording && example ? 'coach-suggestion' : undefined} />
-          {!draft.wording && example && <button type="button" tabIndex={-1} id="coach-suggestion" className={styles.suggestion}
-            aria-label={'Use example: ' + example} onClick={acceptSuggestion}>e.g. {example}</button>}
-        </div>
+        <textarea ref={field} id="coach-wording" className={styles.wording} aria-label="My question" rows={4}
+          value={draft.wording} disabled={saving} placeholder={example ? 'e.g. ' + example : undefined}
+          onChange={e => update({ ...draft, wording: e.target.value, wordingChosen: true, checked: undefined })} />
       </div>
       {needsSuggestion && suggestionError && <div role="status">
         <p className="error-text">Question suggestion unavailable. {suggestionError} You can still write and save your question.</p>

@@ -25,7 +25,7 @@ Opening the tutor, typing, editing and saving are local. Each uncached follow-up
 
 ## Teaching cards
 
-The teaching library contains 100 English badminton cards. **Find related concepts** matches English, Traditional Chinese and mixed-language lesson notes locally. Each card links to its source. **Add a question** opens an empty question field for the current note. You can write your own question or choose the example marked **e.g.** to use and edit it. The same option is available from **My Questions**.
+The teaching library contains 100 English badminton cards. **Find related concepts** matches English, Traditional Chinese and mixed-language lesson notes locally. Each card links to its source. When you add a question from a note or **My Questions**, the example disappears as soon as you focus the empty field to type your question.
 
 ## Calendar and sample lessons
 
