@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { learningTopics, reviewedTeachingCards, topicIdsForText, supportingNotes } = require('../src/lib/knowledge');
+const { learningTopics, reviewedTeachingCards, topicIdsForText, supportingNotes, relatedCards, checkCoachQuestion } = require('../src/lib/knowledge');
 const related = require('../src/app/api/knowledge/related/route');
 const check = require('../src/app/api/knowledge/check/route');
 const brief = require('../src/app/api/lessons/brief/route');
@@ -10,6 +10,92 @@ const post = async (handler, payload) => {
   const response = await handler.POST(new Request('http://localhost', { method: 'POST', body: JSON.stringify(payload) }));
   return { status: response.status, ...await response.json() };
 };
+
+test('complete titles and aliases retrieve their reviewed cards, including shared Chinese labels', () => {
+  const owners = new Map();
+  for (const card of reviewedTeachingCards) {
+    for (const label of [card.title, ...card.aliases]) {
+      if (!owners.has(label)) owners.set(label, new Set());
+      owners.get(label).add(card.id);
+    }
+  }
+  for (const [label, expected] of owners) {
+    const found = relatedCards(label).map(card => card.id);
+    assert.deepEqual(new Set(found.slice(0, expected.size)), expected, label);
+  }
+});
+
+test('equivalent question wording preserves the specific source and the learner’s role', () => {
+  const cases = [
+    ['topic-smash-return-game', 'How can we practice the first return against a smash?'],
+    ['topic-short-grip', 'Where can I hold the racquet for better control in a close forecourt exchange?'],
+    ['topic-doublesrotation', '请问，双打从并排防守转成前后进攻的时机怎么看？'],
+    ['topic-doublesdefence', '双打防守时，我和搭档应该怎么站？'],
+    ['topic-after-net-recovery', 'Once I have lunged and played my net shot, how do I get moving toward base again?'],
+    ['topic-left-handed-opponent', 'Facing a lefty, is the opponent’s backhand corner on my left or my right?'],
+  ];
+  for (const card of reviewedTeachingCards) cases.push([card.id, 'In badminton, ' + card.learnerQuestion]);
+  for (const [id, question] of cases) {
+    const reference = reviewedTeachingCards.find(card => card.id === id);
+    assert.equal(relatedCards(question)[0]?.id, id, question);
+    const result = checkCoachQuestion(question);
+    assert.equal(result.citations?.[0]?.cardId, id, question);
+    assert.equal(result.answer, reference.passage);
+  }
+});
+
+test('a personal observation needs personal evidence and a computer drive has no coaching match', () => {
+  for (const question of ['Who is my partner for doubles defence?', 'How did I hold my backhand grip?']) {
+    assert.ok(relatedCards(question).length > 0);
+    assert.deepEqual(checkCoachQuestion(question), { outcome: 'insufficient_evidence' });
+  }
+  const computer = 'How do I replace the hard drive in my laptop?';
+  assert.deepEqual(relatedCards(computer), []);
+  assert.deepEqual(topicIdsForText(computer), []);
+  assert.deepEqual(checkCoachQuestion(computer), { outcome: 'insufficient_evidence' });
+});
+
+test('Chinese and mixed notes distinguish the stroke, the next movement and the player making the shot', () => {
+  const cases = [
+    ['topic-backhand-lift', '反手在網前做 lift，怎麼把低球送到對方底線？'],
+    ['topic-netshotselection', '在前場，低球應該選擇放網或者挑高？'],
+    ['topic-doubles-lift-reposition', '雙打剛用挑球解圍，我和搭檔要站在同一側嗎？'],
+    ['topic-after-net-recovery', '網前弓步打完，收拍後怎麼蹬回起始位置？'],
+    ['topic-short-grip', '在 net 前控球時，握 grip 要靠近拍桿嗎？'],
+    ['topic-gripchange', 'forehand 換 backhand 握法時，拍柄該轉多少？'],
+    ['topic-overhead', '頭頂吊球想用和殺球相同的準備動作，怎樣才看不出來？'],
+    ['topic-smash', '對手在網前用反手挑高，我在後場準備殺球。'],
+    ['topic-backhand-smash-defence', '對方從後場殺球，我練習反手擋回去。'],
+    ['topic-smash', '我從後場殺球，對手用反手擋回去。'],
+    ['topic-backhand-clear', '我反手從後場打高遠球到對手底線，不是網前挑球。'],
+  ];
+  for (const [id, note] of cases) assert.equal(relatedCards(note)[0]?.id, id, note);
+  const measurement = 'forehand 換 backhand 握法時，拍柄該轉多少度？';
+  assert.equal(relatedCards(measurement)[0]?.id, 'topic-gripchange');
+  assert.deepEqual(checkCoachQuestion(measurement), { outcome: 'insufficient_evidence' });
+});
+
+test('generic footwork and alternating feet suggest movement rhythm without identifying a particular drill', () => {
+  for (const text of ['footwork', 'foot work', 'I practiced my footwork', 'Today we worked on our foot work.',
+    'I want to improve my footwork.', 'During foot work practice I alternated my feet on each beat.']) {
+    assert.equal(relatedCards(text)[0]?.id, 'topic-footwork-rhythm');
+    assert.deepEqual(checkCoachQuestion(text), { outcome: 'insufficient_evidence' });
+  }
+  assert.equal(relatedCards('In foot work practice, I time my split step to the opponent hitting.')[0]?.id, 'topic-splitstep');
+  assert.equal(relatedCards('For footwork I practiced a lunge to get to the net.')[0]?.id, 'topic-footwork');
+  assert.deepEqual(checkCoachQuestion('What is footwork?'), { outcome: 'insufficient_evidence' });
+});
+
+test('timing, the player returning the smash, and the choice of reply distinguish nearby English topics', () => {
+  const cases = [
+    ['topic-splitstep', 'When do I make a quick hop as the other player starts to swing?'],
+    ['topic-doubles-lift-reposition', 'We have lifted in doubles. How should we stand to defend their next attack?'],
+    ['topic-midcourt-coverage', 'Which forehand gets priority when the birdie comes between two defenders?'],
+    ['topic-netshotselection', 'For a low ball near the tape, should I play a soft net shot or lift deep?'],
+    ['topic-overhead', 'Can my overhead drop look like a smash at the start of the swing?'],
+  ];
+  for (const [id, text] of cases) assert.equal(relatedCards(text)[0]?.id, id, text);
+});
 
 test('topics index both types of learner notes and the expanded corpus covers both topics', async () => {
   const short = 'Practised my low serve.';

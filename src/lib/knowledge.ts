@@ -1,6 +1,6 @@
 import { guidanceByCardId, type CardGuidance } from './card-guidance';
 import type { Lesson, LessonNote, TeachingCard } from './types';
-import { fold, makeCardSearch, makeSourceCheck } from './knowledge-search';
+import { fold, withoutOffCourtTerms, makeCardSearch, makeSourceCheck } from './knowledge-search';
 import { effectiveLessonStatus, lessonStartMs, now } from './clock';
 import { ApiInputError } from './api-input';
 import { additionalTeachingCards } from './teaching-cards';
@@ -825,7 +825,7 @@ function licenceUrlFor(card: TeachingCard): string {
 // ─── Topic detection (text → topic IDs) ──────────────────────────────────────
 // Add new patterns as the card set grows; each topic ID must remain stable.
 function detectedTopicIds(text: string): string[] {
-  const w = fold(text);
+  const w = fold(withoutOffCourtTerms(text));
   const ids: string[] = [];
 
   // ── Category 1: Doubles positioning (12 cards) ─────────────────────────────
@@ -1005,8 +1005,41 @@ function citation(card: TeachingCard) {
 
 // ─── Related cards (up to 3 candidates, local matching only) ─────────────────
 export function topicIdsForText(text: string): string[] {
-  const detected = detectedTopicIds(text);
-  return [...new Set([...detected, ...searchCards(text, detected).map(card => card.id)])];
+  // Keep the receiving player's action distinct from the serve they faced.
+  let wording = text.replace(/\b(?:receiv(?:e[sd]?|ing)|return(?:ed|ing)?)\s+(?:(?:the|a)\s+)?(?:short|low|long|high|deep)\s+serv(?:e|ice)s?\b/gi, 'service return')
+    .replace(/\b(?:short|low|long|high|deep)\s+serv(?:e|ice)\s+returns?\b/gi, 'service return');
+  if (/\b(?:learn(?:ed|ing)?|practi[cs]\w*|worked on)\b/i.test(wording)) {
+    wording = wording.replace(/\bdrops? and net\b(?!\s+shots?\b)/gi, 'drop shot and net shot');
+  }
+  // Separately named strokes retain their own modifiers, e.g. "short serve and backhand lift".
+  const parts = wording.split(/\n+|\s+and\s+(?=(?:(?:my|our|the|a)\s+)?(?:backhand|forehand|short|low|long|high|net|drop|split|foot\s?work)\b)|(?:另外|也練了?|也练了?|還練了?|还练了?)|(?:和|及|與|与|、)(?=[發发接挑殺杀吊步]|正手|反手)/i);
+  if (parts.length > 1) {
+    const exact = searchCards(text, [], 'exact');
+    if (exact.length) return exact.map(card => card.id);
+  }
+  const ids = new Set<string>();
+  for (const part of parts) {
+    for (const card of searchCards(part, detectedTopicIds(part), 'topics')) ids.add(card.id);
+    // The journal’s Footwork topic is broader than the concept card about a front-court lunge.
+    if (/\bfootwork\b/.test(fold(part)) || /步法|步伐/.test(part)) ids.add(FWORK);
+  }
+  return learningTopics.filter(topic => ids.has(topic.id)).map(topic => topic.id);
+}
+
+type NoteTopicFields = Pick<LessonNote, 'originalText' | 'acceptedTranscript' | 'practiceTopics' | 'coachReminders' | 'aiSuggestions'>;
+
+export function inferredNoteTopicIds(note: NoteTopicFields): string[] {
+  const fields = [note.originalText || note.acceptedTranscript, note.practiceTopics, note.coachReminders, ...(note.aiSuggestions || [])];
+  return topicIdsForText(fields.filter(Boolean).join('\n'));
+}
+
+export function noteTopicIds(note: LessonNote): string[] {
+  // Older notes can carry only part of the current topic index.
+  return [...new Set([...(note.topicIds ?? []), ...inferredNoteTopicIds(note)])];
+}
+
+export function noteMatchesTopic(note: LessonNote, topicId: string): boolean {
+  return !!note.topicIds?.includes(topicId) || (note.kind === 'regular' && inferredNoteTopicIds(note).includes(topicId));
 }
 
 export function relatedCards(text: string, _topicIds: readonly string[] = []): TeachingCard[] {
@@ -1032,7 +1065,7 @@ type CheckResult =
   | { outcome: 'insufficient_evidence' };
 
 export function checkCoachQuestion(text: string): CheckResult {
-  const [card] = relatedCards(text);
+  const [card] = searchCards(text, detectedTopicIds(text), 'source');
   if (!card || !coversQuestion(text, card)) return { outcome: 'insufficient_evidence' };
   return { outcome: 'supported', answer: card.passage, citations: [citation(card)] };
 }
@@ -1086,8 +1119,7 @@ export function supportingNotes(target: Lesson, lessons: readonly Lesson[], note
     if (!lesson || effectiveLessonStatus(lesson, at) !== 'completed' || note.kind !== 'regular' || !note.originalText.trim()) return [];
     const time = lessonStartMs(lesson);
     if (!Number.isFinite(time) || time >= targetTime) return [];
-    const topics = [...(note.topicIds ?? []), ...topicIdsForText(note.originalText + ' ' + note.practiceTopics)];
-    if (requested.length && !requested.some(t => topics.includes(t))) return [];
+    if (requested.length && !noteTopicIds(note).some(id => requested.includes(id))) return [];
     return [{ note, lesson, time }];
   }).sort((a, b) => b.time - a.time || b.note.createdAt - a.note.createdAt || a.note.id.localeCompare(b.note.id)).slice(0, 5);
 }

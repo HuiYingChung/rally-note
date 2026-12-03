@@ -1,5 +1,6 @@
 import { getDB } from './db';
 import { lessonStartMs, nowMs } from './clock';
+import { noteDate } from './noteViews';
 import type { CoachQuestion, Lesson, LessonNote, NoteQuestionLink, QuestionStatus } from './types';
 
 interface SavedQuestion extends CoachQuestion {
@@ -35,6 +36,11 @@ function notifyQuestionChange() {
 
 function canTarget(lesson: Lesson | undefined, at: number) {
   return !!lesson && lesson.status === 'scheduled' && lessonStartMs(lesson) > at;
+}
+
+// Older explicit ties always had an answer. Automatic source and cancellation links had neither field.
+export function isExplicitNoteTie(link: NoteQuestionLink) {
+  return link.tiedToNote === true || !!link.answer;
 }
 
 export async function saveCoachQuestion(input: QuestionDraft, at = nowMs()): Promise<CoachQuestion> {
@@ -86,19 +92,19 @@ export async function listQuestionsForNote(sourceNoteId?: string) {
   ]);
   await tx.done;
   const scopedIds = new Set(links.filter(link => link.noteId === sourceNoteId).map(link => link.questionId));
-  const byNote = new Map(notes.map(n => [n.id, n.lessonId]));
+  const byNote = new Map(notes.map(n => [n.id, n]));
   const byLesson = new Map(lessons.map(l => [l.id, l]));
-  const ties = new Map<string, { noteId: string; lesson: Lesson }[]>();
+  const ties = new Map<string, { noteId: string; date: string; time?: string }[]>();
   for (const link of links) {
-    const lesson = byLesson.get(byNote.get(link.noteId) || '');
-    if (!link.answer || !lesson) continue;
+    const note = byNote.get(link.noteId);
+    if (!isExplicitNoteTie(link) || !note) continue;
     const existing = ties.get(link.questionId) || [];
-    existing.push({ noteId: link.noteId, lesson });
+    existing.push({ noteId: note.id, date: noteDate(note, byLesson), time: byLesson.get(note.lessonId)?.time });
     ties.set(link.questionId, existing);
   }
   return questions.filter(q => q.listVisible && (!sourceNoteId || scopedIds.has(q.id) || q.sourceNoteId === sourceNoteId))
     .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
-    .map(q => ({ ...q, sourceLesson: byLesson.get(byNote.get(q.sourceNoteId || '') || ''), ties: ties.get(q.id) || [] }));
+    .map(q => ({ ...q, sourceLesson: byLesson.get(byNote.get(q.sourceNoteId || '')?.lessonId || ''), ties: ties.get(q.id) || [] }));
 }
 
 export async function getSavedAnswerLinks(noteId?: string) {
@@ -106,13 +112,13 @@ export async function getSavedAnswerLinks(noteId?: string) {
   const tx = db.transaction('noteQuestionLinks');
   const rows = noteId ? await tx.store.index('by-note').getAll(noteId) : await tx.store.getAll();
   await tx.done;
-  return rows.filter((row): row is NoteQuestionLink & { answer: string } => !!row.answer);
+  return rows.filter(isExplicitNoteTie);
 }
 
 export function answerPreviews(links: NoteQuestionLink[]) {
   const firstQuestion = new Map<string, string>();
   for (const link of links) {
-    if (link.answer && !firstQuestion.has(link.noteId)) firstQuestion.set(link.noteId, link.wording);
+    if (isExplicitNoteTie(link) && !firstQuestion.has(link.noteId)) firstQuestion.set(link.noteId, link.wording);
   }
   return firstQuestion;
 }
@@ -141,15 +147,16 @@ export async function getAnswerDestinations() {
 type AnswerDestination = { lessonId: string; noteId?: string };
 
 export async function saveQuestionAnswer(id: string, text: string, destination?: AnswerDestination, at = nowMs()) {
-  const answer = text.trim();
-  if (!answer) throw new Error('Enter the coach’s answer before saving.');
+  const submittedAnswer = text.trim();
+  if (!submittedAnswer && !destination) throw new Error('Enter the coach’s answer before saving.');
   const db = await getDB();
   const tx = db.transaction(['coachQuestions', 'lessons', 'lessonNotes', 'noteQuestionLinks'], 'readwrite');
   const questions = tx.objectStore('coachQuestions');
   const links = tx.objectStore('noteQuestionLinks');
   const notes = tx.objectStore('lessonNotes');
   const [question, previous] = await Promise.all([questions.get(id), links.index('by-question').getAll(id)]);
-  if (!question?.listVisible || question.status !== 'resolved') throw new Error('This question is no longer in Resolved.');
+  if (!question?.listVisible) throw new Error('This question is no longer in My Questions.');
+  const answer = submittedAnswer || question.answer || previous.find(link => link.answer)?.answer;
   const writes: Promise<unknown>[] = [];
   let targetId = destination?.noteId;
   if (destination) {
@@ -162,7 +169,7 @@ export async function saveQuestionAnswer(id: string, text: string, destination?:
       if (!regular.some(note => note.id === targetId)) throw new Error('That note is no longer available. Choose a note again.');
     } else {
       // A repeat submission after creating a note uses the first transaction’s tie.
-      targetId = regular.find(note => previous.some(link => link.noteId === note.id && link.answer))?.id;
+      targetId = regular.find(note => previous.some(link => link.noteId === note.id && isExplicitNoteTie(link)))?.id;
       if (!targetId && regular.length) throw new Error('This lesson now has notes. Reopen the lesson picker to choose one.');
       if (!targetId) {
         targetId = crypto.randomUUID();
@@ -171,11 +178,14 @@ export async function saveQuestionAnswer(id: string, text: string, destination?:
       }
     }
   }
-  writes.push(questions.put({ ...question, answer, updatedAt: at }));
+  writes.push(questions.put({ ...question, ...(answer && { answer }), updatedAt: at }));
   for (const link of previous) {
-    if (link.answer && link.noteId !== targetId) writes.push(links.put({ ...link, answer }));
+    if (answer && isExplicitNoteTie(link) && link.noteId !== targetId && link.answer !== answer) {
+      writes.push(links.put({ ...link, answer }));
+    }
   }
-  if (targetId) writes.push(links.put({ noteId: targetId, questionId: id, wording: question.wording, status: question.status, answer }));
+  if (targetId) writes.push(links.put({ noteId: targetId, questionId: id, wording: question.wording,
+    status: question.status, tiedToNote: true, ...(answer && { answer }) }));
   await Promise.all([...writes, tx.done]);
   notifyQuestionChange();
 }
@@ -192,7 +202,7 @@ export async function changeQuestion(id: string, action: QuestionStatus | 'remov
   if (action === 'remove') {
     const revision = crypto.randomUUID();
     undo = { questionId: id, field: 'visibility', previous: true, revision,
-      message: links.some(link => link.answer) ? 'Removed from list. The answer is saved in your notes.' : 'Removed from list.' };
+      message: links.some(isExplicitNoteTie) ? 'Removed from list. The question is saved in your notes.' : 'Removed from list.' };
     q.listVisible = false;
     q.visibilityRevision = revision;
   } else {

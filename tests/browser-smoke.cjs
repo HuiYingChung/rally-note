@@ -9,6 +9,7 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
 const { setTimeout: delay } = require('node:timers/promises');
+const { runJournalSearchCases } = require('./journal-search-browser.cjs');
 
 async function chromePath() {
   const candidates = [process.env.CHROME_PATH, process.env.PROGRAMFILES && path.join(process.env.PROGRAMFILES, 'Google/Chrome/Application/chrome.exe'),
@@ -53,8 +54,10 @@ async function pageDriver(wsUrl, origin) {
       const ticket = pending.get(message.id);
       pending.delete(message.id);
       if (ticket) message.error ? ticket.reject(Error(message.error.message)) : ticket.resolve(message.result);
-    } else if (message.method === 'Page.javascriptDialogOpening' && message.params.type === 'beforeunload') {
-      void call('Page.handleJavaScriptDialog', { accept: true }).catch(error => errors.push(error.message));
+    } else if (message.method === 'Page.javascriptDialogOpening') {
+      const accept = message.params.type === 'beforeunload';
+      if (!accept) errors.push('Unexpected system dialog: ' + message.params.type);
+      void call('Page.handleJavaScriptDialog', { accept }).catch(error => errors.push(error.message));
     } else if (message.method === 'Network.requestWillBeSent') {
       const { request } = message.params;
       const url = new URL(request.url);
@@ -137,9 +140,74 @@ async function pageDriver(wsUrl, origin) {
     else await call('Input.dispatchKeyEvent', { ...event, type: 'rawKeyDown' });
     await call('Input.dispatchKeyEvent', { ...event, type: 'keyUp' });
   }
-  return { go, shows, click, field, evaluate, wait, href, call, press, close: () => socket.close(),
+  async function confirmAction(label, expected, action) {
+    await wait(name => {
+      const button = [...document.querySelectorAll('button')].find(el =>
+        el.getAttribute('aria-label') === name && el.getClientRects().length && !el.disabled);
+      if (button) button.click();
+      return !!button;
+    }, label);
+    await wait((prompt, choice) => {
+      const dialog = document.querySelector('dialog[open]');
+      if (!dialog?.innerText.includes(prompt) || !(dialog.matches(':modal') || dialog.getAttribute('aria-modal') === 'true')) return false;
+      const button = [...dialog.querySelectorAll('button')].find(el =>
+        el.innerText.trim() === choice && el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && !el.disabled);
+      if (button) button.click();
+      return !!button;
+    }, expected, action);
+    await wait(() => !document.querySelector('dialog[open]'));
+  }
+  return { go, shows, click, field, evaluate, wait, href, call, press, confirmAction, close: () => socket.close(),
     errors, blocked, apiRequests, apiResponses, holdNextRequest,
     failNextRequest: (route, message) => failures.set(route, message) };
+}
+
+async function checkLessonChoice(p, { choices = false, fields = false, selected = '' } = {}) {
+  await p.wait((showChoices, showFields, lessonId) => {
+    const labels = [...document.querySelectorAll('label')].filter(label => label.getClientRects().length);
+    const toggle = labels.find(label => label.innerText.trim() === 'Tie to a lesson')?.control;
+    const options = labels.filter(label => label.control?.name === 'capture-lesson');
+    const hasLegend = [...document.querySelectorAll('fieldset legend')].some(legend =>
+      legend.innerText.trim() === 'Choose a lesson' && legend.getClientRects().length);
+    return toggle?.type === 'checkbox' && toggle.checked === (showChoices || showFields) &&
+      !!document.querySelector('button[aria-label^="Note date,"]')?.getClientRects().length &&
+      hasLegend === showChoices && options.some(label => label.innerText.trim() === 'Add missing lesson') === showChoices &&
+      (showChoices || options.length === 0) &&
+      ['time', 'coach', 'location'].every(field => !!document.getElementById('inline-lesson-' + field)?.getClientRects().length === showFields) &&
+      (!lessonId || options.some(label => label.control.value === lessonId && label.control.checked));
+  }, choices, fields, selected);
+}
+
+async function checkQuestionForm(p, contextual) {
+  await p.wait(withSource => {
+    const field = document.querySelector('textarea[aria-label="My question"]');
+    const actions = [...document.querySelectorAll('form .action-stack button')].map(button => button.innerText.trim());
+    return field?.getClientRects().length && document.querySelector('h1')?.innerText === (withSource ? 'My Question' : 'Add a question') &&
+      !document.querySelector('main').innerText.includes('Question for my coach') &&
+      !!document.querySelector('#target-lesson') === withSource && actions.join('|') === 'Save question|Cancel';
+  }, contextual);
+}
+
+async function readQuestionExample(p) {
+  return p.wait(() => {
+    const example = document.querySelector('#coach-suggestion');
+    const field = document.querySelector('#coach-wording');
+    if (field?.value !== '' || !example?.getClientRects().length || getComputedStyle(example).fontStyle !== 'italic' ||
+        getComputedStyle(example).color === getComputedStyle(field).color) return false;
+    return example.innerText.startsWith('e.g. ') && example.innerText.slice(5);
+  });
+}
+
+async function useQuestionExample(p, keyboard) {
+  const wording = await readQuestionExample(p);
+  if (keyboard) {
+    await p.evaluate(() => document.querySelector('#coach-wording').focus());
+    await p.press('Tab', 9);
+  } else {
+    await p.evaluate(() => document.querySelector('#coach-suggestion').click());
+  }
+  await p.wait(text => document.querySelector('#coach-wording')?.value === text && !document.querySelector('#coach-suggestion'), wording);
+  return wording;
 }
 
 async function scenarios(p) {
@@ -176,11 +244,22 @@ async function scenarios(p) {
   for (const [session, wording] of [['lesson-nov17a-2026', 'Morning return practice'], ['lesson-nov17b-2026', 'Evening defence practice']]) {
     await p.go('/lessons/' + session);
     await p.click('Create a Note');
+    await checkLessonChoice(p, { choices: true, selected: session });
+    if (session === 'lesson-nov17b-2026') {
+      await p.click('Tie to a lesson');
+      await checkLessonChoice(p);
+      await p.click('Tie to a lesson');
+      await p.click('10:00 AM · Coach Morgan · North Court 1');
+      await checkLessonChoice(p, { choices: true, selected: 'lesson-nov17a-2026' });
+      await p.click('Add missing lesson');
+      await checkLessonChoice(p, { choices: true, fields: true });
+      await p.click('6:00 PM · Coach Morgan · North Court 2');
+      await checkLessonChoice(p, { choices: true, selected: session });
+    }
     await p.field('#capture-text', wording);
     await p.click('Save');
     await p.wait(() => location.pathname.startsWith('/notes/') && location.pathname !== '/notes/new' && Boolean(document.querySelector('.page-title')));
     await p.shows(wording);
-    await p.click('Note actions');
     await p.click('Edit note');
     await p.field('#edit-note', wording + ' revised');
     await p.click('Save changes');
@@ -201,7 +280,7 @@ async function scenarios(p) {
   const recordsUrl = '/records?date=' + scheduledDate + '&status=scheduled';
   await p.go(recordsUrl);
   await p.click('Add a Lesson');
-  await p.shows('Back to Lessons');
+  await p.wait(() => document.querySelector('main > h1:first-child')?.textContent === 'Add a Lesson');
   await p.click('Cancel');
   await p.wait(path => location.pathname + location.search === path, recordsUrl);
   await p.go('/calendar?date=' + scheduledDate);
@@ -225,13 +304,14 @@ async function scenarios(p) {
   const wording = 'Which brand of socks should I buy?';
   await p.go(source);
   await p.click('Find related concepts');
-  await p.click('Prepare a coach question');
+  await p.click('Add a question');
+  await checkQuestionForm(p, true);
+  await readQuestionExample(p);
+  await p.click('Save question');
+  await p.shows('Enter your question.');
+  await useQuestionExample(p, true);
   await p.field('#coach-wording', wording);
   await p.field('#target-lesson', lessonId);
-  await p.click('Check for a source');
-  await p.shows('No matching answer');
-  await p.click('Back to Coach Question');
-  await p.wait(value => document.querySelector('#coach-wording')?.value === value, wording);
   await p.click('Save question');
   await p.shows(wording);
   await p.go('/questions');
@@ -257,21 +337,40 @@ async function scenarios(p) {
   await p.click('Undo');
   await waitForSwitch('resolved');
   await p.wait(w => [...document.querySelectorAll('article')].filter(row => row.innerText.includes(w)).length === 1, wording);
-  console.log('PASS contextual question, source lookup, save, resolve, remove and Undo');
+  console.log('PASS contextual question, editable keyboard example, save to the selected lesson, resolve, remove and Undo');
+
+  await p.click('Add a question');
+  await checkQuestionForm(p, false);
+  await readQuestionExample(p);
+  await p.click('Save question');
+  await p.shows('Enter your question.');
+  const personalExample = await useQuestionExample(p, false);
+  await p.field('#coach-wording', 'A question that I will discard.');
+  await p.go(await p.href());
+  await p.wait(() => document.querySelector('#coach-wording')?.value === 'A question that I will discard.');
+  await p.field('#coach-wording', '');
+  assert.equal(await readQuestionExample(p), personalExample);
+  await p.click('Cancel');
+  await p.wait(() => location.pathname === '/questions' && document.querySelector('h1')?.innerText === 'My Questions');
+  assert.equal(await p.evaluate(() => document.body.innerText.includes('A question that I will discard.')), false);
+  await p.click('Add a question');
+  await checkQuestionForm(p, false);
+  assert.equal(await useQuestionExample(p, true), personalExample);
+  await p.click('Save question');
+  await p.wait(text => [...document.querySelectorAll('article h3')].some(h => h.innerText === text), personalExample);
+  console.log('PASS standalone questions show the example, accept it by click or Tab, discard on Cancel and save the wording without its display prefix');
 
   await p.go(futureRecord);
-  await p.click('Cancel');
+  await p.click('Cancel lesson');
+  await p.shows('Record Cancellation');
   await p.click('Save cancellation');
+  await p.wait(id => location.pathname === '/lessons/' + id, lessonId);
+  const cancellationRecord = await p.href();
   await p.click('View cancellation note');
   await p.shows('Cancelled Lesson Note');
-  await p.click('Note actions');
   await p.click('Edit note');
-  await p.click('Delete note');
-  await p.click('Keep note');
-  await p.click('Delete note');
-  await p.shows('Delete this note?');
-  await p.click('Delete note');
-  await p.wait(() => location.pathname === '/notes');
+  await p.wait(() => !!document.querySelector('#edit-note'));
+  await deleteFromDetail(p, 'Note', 'Delete this note?', cancellationRecord);
   await p.go(futureRecord);
   await p.shows('Cancelled');
   assert.equal(await p.evaluate(() => [...document.querySelectorAll('a')].some(a => a.textContent.trim() === 'View cancellation note')), false);
@@ -295,6 +394,7 @@ async function scenarios(p) {
   await p.shows('Past lesson court');
   await p.shows('Completed');
   console.log('PASS the same lesson form logs a completed lesson and preserves the list filter');
+
 }
 
 async function dateNotesAndAnswers(p) {
@@ -318,7 +418,13 @@ async function dateNotesAndAnswers(p) {
   await p.shows('No notes or lessons for this date');
   await p.click('Create a Note');
   const observation = 'Backhand practice with a friend at the park.';
+  await checkLessonChoice(p);
   await p.field('#capture-text', observation);
+  await p.evaluate(() => { document.documentElement.dataset.beforeSmokeRefresh = 'yes'; });
+  await p.call('Page.reload');
+  await p.wait(text => !document.documentElement?.dataset.beforeSmokeRefresh &&
+    document.querySelector('#capture-text')?.value === text, observation);
+  await checkLessonChoice(p);
   await p.click('Save');
   await p.shows('Saved note');
   await p.click('Back to Calendar');
@@ -332,7 +438,9 @@ async function dateNotesAndAnswers(p) {
   const linkedText = 'We practiced recovering to the center after a lift.';
   await p.wait(iso => new URLSearchParams(location.search).get('date') === iso && !!document.querySelector('#capture-text'), date);
   await p.field('#capture-text', linkedText);
-  await p.click('Add missing lesson');
+  await checkLessonChoice(p);
+  await p.click('Tie to a lesson');
+  await checkLessonChoice(p, { fields: true });
   await p.field('#inline-lesson-time', '14:00');
   await p.field('#inline-lesson-coach', 'Coach Lee');
   await p.field('#inline-lesson-location', 'West Gym');
@@ -346,47 +454,151 @@ async function dateNotesAndAnswers(p) {
   await p.shows(linkedText);
   console.log('PASS notes on empty dates persist, and adding a missing lesson preserves the note');
 
+  await p.click('Create a Note');
+  await checkLessonChoice(p);
+  await p.click('Tie to a lesson');
+  await p.click('2:00 PM · Coach Lee · West Gym');
+  const selectedLesson = await p.evaluate(() => document.querySelector('input[name="capture-lesson"]:checked')?.value);
+  assert.ok(selectedLesson && selectedLesson !== 'on');
+  await p.click('Tie to a lesson');
+  await checkLessonChoice(p);
+  const soloText = 'I measured my recovery between rallies during solo practice.';
+  await p.field('#capture-text', soloText);
+  await p.click('Save');
+  await p.shows(soloText);
+  await p.wait(() => document.querySelector('h1')?.innerText === 'Note');
+  const soloPath = await p.evaluate(() => location.pathname);
+  await p.go('/lessons/' + selectedLesson);
+  await p.wait(path => [...document.querySelectorAll('a.note-row')].some(link => link.pathname === path), linkedPath);
+  assert.equal(await p.evaluate(path => [...document.querySelectorAll('a.note-row')].some(link => link.pathname === path), soloPath), false);
+  console.log('PASS clearing Tie to a lesson leaves the saved note independent of the previously selected lesson');
+
   const question = 'How low should my short serve cross the net?';
   const answer = 'Aim for the yellow ribbon during the serve drill.';
-  await p.click('My Questions');
-  await p.click('Answer', question);
-  await p.field('form textarea', answer);
-  await p.click('Save answer');
-  await p.shows('Answer saved.');
-  await p.go('/questions');
-  await p.shows(answer);
-  await p.click('Tie to a lesson', question);
-  await p.wait(() => {
-    const picker = document.querySelector('button[aria-label^="Lesson date,"]');
-    if (picker) picker.click();
-    return !!picker;
-  });
+  const openQuestion = 'How much space should I leave between my partner and me in defence?';
+  const openAnswer = 'Stay side by side with enough room for both rackets.';
   const dayLabel = past.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
   const choose = label => p.evaluate(text => {
     const button = [...document.querySelectorAll('button[aria-label]')].find(b => b.getAttribute('aria-label').startsWith(text));
     if (button) button.click();
     return !!button;
   }, label);
-  if (!await choose(dayLabel)) {
-    await choose('Previous month');
-    await p.wait(text => [...document.querySelectorAll('button[aria-label]')].some(b => b.getAttribute('aria-label').startsWith(text)), dayLabel);
-    assert.ok(await choose(dayLabel));
+  const checkEditor = (wording, mode, draft = '') => p.wait((questionText, activeAction, expectedText) => {
+    const row = [...document.querySelectorAll('article')].find(article => article.querySelector('h3')?.textContent === questionText);
+    const field = row?.querySelector('form textarea');
+    if (activeAction === 'Tie to a lesson') {
+      const calendar = row?.querySelector('[role="group"][aria-label="Lesson date calendar"]');
+      if (!calendar?.getClientRects().length || field || row.querySelector('form').innerText.includes('Record the answer')) return false;
+    } else {
+      if (field?.labels?.[0]?.textContent.trim() !== 'Record the answer' || !field.required || field.value !== expectedText) return false;
+    }
+    const buttons = [...row.querySelectorAll('button')];
+    return ['Answer', 'Tie to a lesson'].every(label => {
+      const button = buttons.find(b => b.innerText.trim() === label || (label === 'Answer' && b.innerText.trim() === 'Edit answer'));
+      return button && !button.disabled && !getComputedStyle(button).textDecorationLine.includes('line-through') &&
+        button.getAttribute('aria-expanded') === String(label === activeAction);
+    });
+  }, wording, mode, draft);
+  async function selectLesson() {
+    await p.wait(() => !!document.querySelector('[role="group"][aria-label="Lesson date calendar"]')?.getClientRects().length);
+    if (!await choose(dayLabel)) {
+      await choose('Previous month');
+      await p.wait(text => [...document.querySelectorAll('button[aria-label]')].some(b => b.getAttribute('aria-label').startsWith(text)), dayLabel);
+      assert.ok(await choose(dayLabel));
+    }
+    await p.shows('West Gym');
   }
-  await p.shows('West Gym');
-  await p.click('Save to note');
-  await p.shows('Question and answer saved to the lesson note.');
+  const checkSavedTie = (status, wording, answerText) => p.wait((group, text, savedAnswer, path) => {
+    const rows = document.querySelectorAll('section[aria-labelledby="group-' + group + '"] article');
+    const row = [...rows].find(article => article.querySelector('h3')?.textContent === text);
+    if (!row) return false;
+    const answerLabel = row.querySelector('p strong');
+    const answerMatches = savedAnswer ? answerLabel?.textContent.trim() === 'Answer' && answerLabel.parentElement.innerText.includes(savedAnswer) : !answerLabel;
+    return answerMatches &&
+      row.querySelector('[role="switch"]')?.getAttribute('aria-checked') === String(group === 'resolved') &&
+      [...row.querySelectorAll('a')].some(link => link.pathname === path);
+  }, status, wording, answerText, linkedPath);
+  await p.click('My Questions');
+  for (const [status, wording, reply] of [['resolved', question, answer], ['open', openQuestion, openAnswer]]) {
+    await p.wait((group, text) => {
+      const rows = document.querySelectorAll('section[aria-labelledby="group-' + group + '"] article');
+      const row = [...rows].find(article => article.querySelector('h3')?.textContent === text);
+      const actions = [...(row?.querySelectorAll('button') || [])].filter(button => !button.disabled).map(button => button.innerText.trim());
+      return actions.includes('Answer') && actions.includes('Tie to a lesson');
+    }, status, wording);
+    await p.click('Tie to a lesson', wording);
+    await checkEditor(wording, 'Tie to a lesson');
+    await selectLesson();
+    await p.click('Save to note', wording);
+    await p.shows('Question saved to the lesson note.');
+    await p.go('/questions');
+    await checkSavedTie(status, wording, '');
+    await p.go(linkedPath);
+    await p.shows(wording);
+    assert.equal(await p.evaluate(text => document.body.innerText.includes(text), reply), false);
+    await p.go('/questions');
+    await p.click('Answer', wording);
+    await checkEditor(wording, 'Answer', '');
+    const partialReply = 'An unsubmitted first draft for this ' + status + ' question.';
+    await p.field('form textarea', partialReply);
+    await p.click('Tie to a lesson', wording);
+    await checkEditor(wording, 'Tie to a lesson');
+    await p.click('Answer', wording);
+    await checkEditor(wording, 'Answer', partialReply);
+    await p.click('Tie to a lesson', wording);
+    await selectLesson();
+    await p.click('Save to note', wording);
+    await p.shows('Question saved to the lesson note.');
+    await checkSavedTie(status, wording, '');
+    await p.click('Answer', wording);
+    await checkEditor(wording, 'Answer', partialReply);
+    await p.field('form textarea', reply);
+    await p.click('Save', wording);
+    await p.shows('Answer saved.');
+    await p.go('/questions');
+    await checkSavedTie(status, wording, reply);
+    const revisedDraft = 'An unsubmitted edit to the saved ' + status + ' answer.';
+    await p.click('Edit answer', wording);
+    await checkEditor(wording, 'Answer', reply);
+    await p.field('form textarea', revisedDraft);
+    await p.click('Tie to a lesson', wording);
+    await checkEditor(wording, 'Tie to a lesson');
+    await selectLesson();
+    await p.click('Save to note', wording);
+    await p.shows('Question and answer saved to the lesson note.');
+    await checkSavedTie(status, wording, reply);
+    await p.click('Edit answer', wording);
+    await checkEditor(wording, 'Answer', revisedDraft);
+    await p.go(linkedPath);
+    await p.shows(reply);
+    assert.equal(await p.evaluate(text => document.body.innerText.includes(text), revisedDraft), false);
+    await p.go('/questions');
+    await checkSavedTie(status, wording, reply);
+  }
+  console.log('PASS the lesson calendar opens first and both unanswered questions appear on their note after reload');
+  console.log('PASS tying an Open or Resolved question keeps unsaved drafts in Answer and uses only its saved answer in the note');
   await p.click('Notes');
   await p.field('input[type="search"]', 'yellow ribbon');
   await p.wait(path => {
     const matches = [...document.querySelectorAll('a.note-row')];
     return matches.length === 1 && matches[0].pathname === path;
   }, linkedPath);
+  const waitForResultsFocus = () => p.wait(() => document.activeElement?.matches('section[aria-label="Search results"]'));
+  await p.click('Search');
+  await waitForResultsFocus();
   const visibleUrls = () => p.evaluate(() => [location.href, ...[...document.querySelectorAll('a')].map(a => a.href)]);
   assert.ok((await visibleUrls()).every(url => !/yellow|ribbon/i.test(url)), 'keep the search term out of the address and return links');
   await p.evaluate(() => document.querySelector('a.note-row').click());
   await p.shows(question);
   await p.shows(answer);
+  await p.shows(openQuestion);
+  await p.shows(openAnswer);
   assert.ok((await visibleUrls()).every(url => !/yellow|ribbon/i.test(url)));
+  await p.click('Notes');
+  await p.field('#notes-search', 'friend at the park');
+  await p.wait(() => document.querySelectorAll('a.note-row').length === 1 && document.querySelector('a.note-row').innerText.includes('friend at the park'));
+  await p.evaluate(() => history.back());
+  await p.shows(openAnswer);
   await p.click('Back to Notes');
   await p.wait(path => document.querySelector('#notes-search')?.value === 'yellow ribbon' &&
     document.querySelectorAll('a.note-row').length === 1 && document.querySelector('a.note-row').pathname === path, linkedPath);
@@ -394,7 +606,46 @@ async function dateNotesAndAnswers(p) {
   await p.shows('Next lesson');
   await p.click('Notes');
   await p.wait(() => document.querySelector('#notes-search')?.value === '' && document.querySelectorAll('a.note-row').length > 1);
-  console.log('PASS tied coach answers are searchable; Back restores the private search and a fresh Notes visit clears it');
+  await p.wait(() => {
+    const input = document.querySelector('#notes-search');
+    return input?.labels?.[0]?.textContent.trim() === 'Search by keyword' && input.placeholder === 'e.g. defense';
+  });
+  await p.field('#notes-search', 'defense');
+  await p.evaluate(() => document.querySelector('#notes-search').focus());
+  await p.press('Enter', 13);
+  await waitForResultsFocus();
+  await p.wait(() => {
+    const rows = [...document.querySelectorAll('a.note-row')];
+    return rows.some(a => a.pathname === '/notes/note-nov06-doubles' && a.innerText.includes('Doubles defence')) &&
+      !rows.some(a => a.pathname === '/notes/note-oct30-shortserve');
+  });
+  assert.ok((await visibleUrls()).every(url => !/defen[cs]e/i.test(url)));
+  console.log('PASS Search and Enter focus the results, and defense finds a saved note written with defence');
+  console.log('PASS tied coach answers are searchable; each private search survives other Notes visits and a fresh visit starts empty');
+
+  const scopeTerm = 'drifting behind my partner';
+  for (const [name, value] of [['date', '2000-01-01'], ['lessonId', selectedLesson], ['date', 'cancelled']]) {
+    const start = '/notes?' + new URLSearchParams([[name, value]]);
+    await p.go(start);
+    await p.field('#notes-search', scopeTerm);
+    await p.wait((key, scope) => new URLSearchParams(location.search).get(key) === scope &&
+      document.querySelector('section[aria-label="Search results"]')?.innerText.includes('No notes match these filters.'), name, value);
+    const scopedView = await p.href();
+    await p.click(name === 'lessonId' || value === 'cancelled' ? 'Search all notes' : 'Show notes from all dates');
+    await p.wait(term => document.querySelector('#notes-search')?.value === term &&
+      document.querySelectorAll('a.note-row').length === 1 && document.querySelector('a.note-row').pathname === '/notes/note-nov06-doubles', scopeTerm);
+    await p.field('#notes-search', 'yellow ribbon');
+    await p.wait(path => document.querySelectorAll('a.note-row').length === 1 && document.querySelector('a.note-row').pathname === path, linkedPath);
+    await p.field('#notes-search', '');
+    await p.wait(() => location.pathname + location.search === '/notes' && document.querySelectorAll('a.note-row').length > 1);
+    await p.evaluate(() => history.back());
+    await p.wait((route, term) => location.pathname + location.search === route && document.querySelector('#notes-search')?.value === term &&
+      document.querySelector('section[aria-label="Search results"]')?.innerText.includes('No notes match these filters.'), scopedView, scopeTerm);
+    await p.field('#notes-search', '');
+    await p.wait(route => location.pathname + location.search === route && document.querySelector('#notes-search')?.value === '', start);
+  }
+  console.log('PASS date, lesson and cancelled searches stay scoped; explicit widening, edits, clearing and Back preserve independent views');
+  return { lessonId: selectedLesson, linkedPath, linkedText, question, answer, openAnswer, date };
 }
 
 async function teachingCardsFromMixedLanguageNotes(p) {
@@ -441,33 +692,74 @@ async function teachingCardsFromMixedLanguageNotes(p) {
   assert.deepEqual(await readCard(), rotation);
   console.log('PASS English and mixed-language notes open English teaching cards, page through a new card and retain the cited source');
 
-  await p.click('Prepare a coach question');
+  await p.click('Add a question');
   const englishQuestion = 'How does our doubles formation change when the other pair lifts after our defensive clear?';
-  await p.wait(value => document.querySelector('#coach-wording')?.value === value, englishQuestion);
+  await checkQuestionForm(p, true);
+  assert.equal(await readQuestionExample(p), englishQuestion);
   assert.equal(await hasLanguagePicker(), false);
+  const formPath = await p.href();
+  const oldBookmark = await p.evaluate(() => location.href + '&view=source');
+  const draftKey = await p.evaluate(() => {
+    const prefix = 'rally-note:question-draft:';
+    const params = new URLSearchParams(location.search);
+    return Object.keys(sessionStorage).find(key => {
+      if (!key.startsWith(prefix)) return false;
+      const [sourceId, , cardId] = JSON.parse(key.slice(prefix.length));
+      return sourceId === params.get('sourceNoteId') && cardId === params.get('cardId');
+    });
+  });
+  assert.ok(draftKey);
+  await p.evaluate((key, wording) => {
+    const draft = JSON.parse(sessionStorage.getItem(key));
+    draft.wording = wording;
+    delete draft.wordingChosen;
+    sessionStorage.setItem(key, JSON.stringify(draft));
+  }, draftKey, englishQuestion);
+  await p.go(formPath);
+  assert.equal(await readQuestionExample(p), englishQuestion);
   const custom = '請問，雙打從並排防守轉成前後進攻的時機怎麼看？';
   await p.field('#coach-wording', custom);
-  await p.click('Check for a source');
+  await p.call('Page.navigate', { url: oldBookmark });
+  await p.wait((route, value) => location.pathname + location.search === route && document.querySelector('#coach-wording')?.value === value, formPath, custom);
+  await p.evaluate((key, wording, answer, sourceUrl) => {
+    const draft = JSON.parse(sessionStorage.getItem(key));
+    draft.wording = wording;
+    delete draft.wordingChosen;
+    draft.checked = { wording, result: { outcome: 'supported', answer, citations: [{ title: 'Saved reference', sourceUrl }] } };
+    sessionStorage.setItem(key, JSON.stringify(draft));
+  }, draftKey, englishQuestion, rotation.passage, rotation.reference);
+  await p.call('Page.navigate', { url: oldBookmark });
   await p.shows('Source answer');
-  await p.shows(custom);
   await p.shows(rotation.passage);
-  const answer = () => p.evaluate(() => Array.from(document.querySelectorAll('h2')).find(el => el.textContent === 'Source answer')?.nextElementSibling?.innerText);
-  assert.equal(await answer(), rotation.passage);
-  const citation = () => p.evaluate(() => document.querySelector('main a[target="_blank"]')?.href);
-  assert.equal(await citation(), rotation.reference);
-  assert.equal(await hasLanguagePicker(), false);
-  await p.click('Back to Coach Question');
-  await p.wait(value => document.querySelector('#coach-wording')?.value === value, custom);
-  await p.field('#coach-wording', englishQuestion);
-  await p.click('Check for a source');
-  await p.shows('Source answer');
-  await p.shows(englishQuestion);
-  await p.shows(rotation.passage);
-  assert.equal(await citation(), rotation.reference);
-  assert.equal(await hasLanguagePicker(), false);
-  await p.click('Back to Coach Question');
+  assert.equal(await p.evaluate(() => document.querySelector('main a[target="_blank"]')?.href), rotation.reference);
+  await p.click('Back to My Question');
   await p.wait(value => document.querySelector('#coach-wording')?.value === value, englishQuestion);
-  console.log('PASS edited Chinese and English questions retain their wording and receive the same cited English answer');
+  await p.click('Cancel');
+  assert.deepEqual(await readCard(), rotation);
+  await p.click('Add a question');
+  assert.equal(await useQuestionExample(p, false), englishQuestion);
+  await p.go(formPath);
+  await p.wait(value => document.querySelector('#coach-wording')?.value === value, englishQuestion);
+  await p.field('#target-lesson', '');
+  await p.click('Save question');
+  await p.wait(text => [...document.querySelectorAll('article h3')].some(h => h.innerText === text), englishQuestion);
+  const sourceId = 'note-nov06-doubles';
+  const noteDraft = 'My restored question from a note.';
+  await p.evaluate((id, wording) => {
+    const key = 'rally-note:question-draft:' + JSON.stringify([id, '/notes/' + id]);
+    sessionStorage.setItem(key, JSON.stringify({ id: crypto.randomUUID(), wording, targetLessonId: '' }));
+  }, sourceId, noteDraft);
+  const suggestionCalls = () => p.apiRequests.filter(route => route === '/api/questions/suggest').length;
+  const beforeRestore = suggestionCalls();
+  await p.go('/questions/new?sourceNoteId=' + sourceId);
+  await p.wait(text => document.querySelector('#coach-wording')?.value === text, noteDraft);
+  assert.equal(suggestionCalls(), beforeRestore);
+  await p.field('#coach-wording', '');
+  await readQuestionExample(p);
+  await p.click('Cancel');
+  await p.shows('Doubles defence. I kept drifting behind my partner');
+  assert.ok(!p.apiRequests.includes('/api/knowledge/check'));
+  console.log('PASS card examples stay outside the field; old prefills become hints, typed and checked drafts survive, and an accepted example survives reload and saves verbatim');
 }
 
 async function chatTutor(p) {
@@ -763,6 +1055,135 @@ async function manualSaveAtLimit(p) {
   console.log('PASS 429 leaves the draft editable; manual save and a fresh load preserve the revised text with zero further API requests');
 }
 
+async function deleteFromDetail(p, kind, prompt, back) {
+  const button = await p.wait(prefix => {
+    const heading = document.querySelector('main h1');
+    const control = [...document.querySelectorAll('main button.delete-item')].find(b => b.getAttribute('aria-label')?.startsWith(prefix));
+    if (!heading || !control) return false;
+    const title = heading.getBoundingClientRect();
+    const bounds = control.getBoundingClientRect();
+    const icon = control.querySelector('svg');
+    const size = icon?.getBoundingClientRect();
+    return { label: control.getAttribute('aria-label'), text: control.innerText.trim(),
+      visibleIcon: icon?.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && size.width > 0 && size.height > 0,
+      besideTitle: bounds.left >= title.right - 1 && bounds.right <= innerWidth + 1 &&
+        bounds.top <= title.bottom && bounds.bottom >= title.top,
+      touchSize: Math.min(bounds.width, bounds.height) };
+  }, kind === 'Lesson' ? 'Delete lesson on ' : 'Delete note from ');
+  assert.equal(button.text, '', 'single-item delete uses an icon without visible button text');
+  assert.ok(button.visibleIcon && button.besideTitle && button.touchSize >= 44, 'named trash icon beside the detail heading with a 44px touch target');
+  const detail = await p.href();
+  await p.confirmAction(button.label, prompt, 'Cancel');
+  assert.equal(await p.href(), detail);
+  await p.go(detail);
+  await p.confirmAction(button.label, prompt, 'Delete');
+  await p.wait(path => location.pathname + location.search === path, back);
+  await p.go(detail);
+  await p.shows(kind + ' not found.');
+  await p.go(back);
+}
+
+async function deleteAndClear(p, fixture) {
+  async function checkListHasNoTrash() {
+    assert.equal(await p.evaluate(() => [...document.querySelectorAll('main button, main a')].some(control =>
+      control.matches('.delete-item') || /^Delete\b/i.test(control.getAttribute('aria-label') || control.innerText.trim()))), false);
+  }
+  async function openListedDetail(path) {
+    await p.wait(target => [...document.querySelectorAll('a.record-row, a.note-row')].some(link => link.pathname === target), path);
+    await checkListHasNoTrash();
+    await p.evaluate(target => [...document.querySelectorAll('a.record-row, a.note-row')].find(link => link.pathname === target).click(), path);
+  }
+
+  async function cancellationHistory() {
+    await p.go('/records/cancellations');
+    return p.wait(() => {
+      const entries = [...document.querySelectorAll('article')];
+      return entries.length > 0 && entries.map(entry => entry.innerText);
+    });
+  }
+
+  const history = await cancellationHistory();
+  await p.go('/questions');
+  await p.shows(fixture.answer);
+  await checkListHasNoTrash();
+  await p.wait(text => [...document.querySelectorAll('article')].some(row =>
+    row.querySelector('h3')?.innerText === text && [...row.querySelectorAll('button')].some(button => button.innerText.trim() === 'Remove from list')), fixture.question);
+  const dayUrl = '/calendar?date=' + fixture.date;
+  await p.go(dayUrl);
+  await p.shows('West Gym');
+  await p.shows(fixture.linkedText);
+  await checkListHasNoTrash();
+  const filteredLessons = '/records?date=' + fixture.date + '&status=completed';
+  await p.go(filteredLessons);
+  await openListedDetail('/lessons/' + fixture.lessonId);
+  await deleteFromDetail(p, 'Lesson', 'West Gym', filteredLessons);
+  await p.shows('No lessons match these filters.');
+  await p.go(dayUrl);
+  await p.shows('No lessons for this date.');
+  await p.wait(path => [...document.querySelectorAll('a.note-row')].some(link => link.pathname === path), fixture.linkedPath);
+  await p.go(fixture.linkedPath);
+  await p.shows(fixture.linkedText);
+  await p.shows(fixture.answer);
+  await p.shows(fixture.openAnswer);
+  assert.equal(await p.evaluate(() => document.querySelector('h1').innerText), 'Note');
+  assert.deepEqual(await cancellationHistory(), history, 'deleting a lesson leaves unrelated cancellation history intact');
+
+  await p.go('/notes');
+  await p.wait(path => [...document.querySelectorAll('a.note-row')].some(link => link.pathname === path), fixture.linkedPath);
+  await checkListHasNoTrash();
+  await p.go(dayUrl);
+  await openListedDetail(fixture.linkedPath);
+  await deleteFromDetail(p, 'Note', fixture.linkedText.slice(0, 20), dayUrl);
+  await p.shows('No lessons for this date.');
+  assert.equal(await p.evaluate(path => [...document.querySelectorAll('a.note-row')].some(link => link.pathname === path), fixture.linkedPath), false);
+  await p.go('/questions');
+  await p.shows(fixture.question);
+  await p.shows(fixture.answer);
+  await p.shows(fixture.openAnswer);
+  console.log('PASS lists have no trash controls; detail deletion restores the date or lesson filter and preserves questions and answers');
+
+  await p.click('Calendar');
+  await p.shows('Next lesson');
+  assert.equal(await p.evaluate(() => !!document.querySelector('button[aria-label="Clear all data"]')), false);
+  await p.click('Settings');
+  await p.wait(() => [...document.querySelectorAll('button[aria-label="Clear all data"]')].some(button =>
+    button.innerText.trim() === 'Clear all data' && getComputedStyle(button).textDecorationLine.includes('underline')));
+  await p.confirmAction('Clear all data', 'all RallyNote', 'Cancel');
+  await p.go('/questions');
+  await p.shows(fixture.openAnswer);
+  assert.deepEqual(await cancellationHistory(), history);
+  await p.click('Calendar');
+  await p.click('Settings');
+  await p.confirmAction('Clear all data', 'all RallyNote', 'Clear all data');
+  await p.shows('All RallyNote data cleared.');
+  await p.wait(() => location.pathname === '/calendar' && location.search === '');
+  await p.go('/calendar');
+  await p.shows('No upcoming lessons.');
+  assert.equal(await p.evaluate(() => [...document.querySelectorAll('a[aria-label]')].some(link =>
+    /, \d+ (?:completed|scheduled|note)/.test(link.getAttribute('aria-label')))), false);
+  await p.go('/notes');
+  await p.shows('No saved notes yet.');
+  await p.go('/questions');
+  await p.shows('No open questions.');
+  await p.shows('No resolved questions.');
+  await p.go('/records/cancellations');
+  await p.shows('No cancellations recorded.');
+  await p.go('/records');
+  await p.shows('No lessons match these filters.');
+
+  await p.click('Add a Lesson');
+  await p.field('#date', '2020-01-15');
+  await p.field('#time', '11:00');
+  await p.field('#coach', 'New journal coach');
+  await p.field('#location', 'After reset court');
+  await p.click('Save lesson');
+  await p.shows('After reset court');
+  await p.go('/records');
+  await p.shows('After reset court');
+  assert.equal(await p.evaluate(() => document.querySelectorAll('a.record-row').length), 1);
+  console.log('PASS Clear all data preserves the journal on dismissal, stays empty after reload on confirmation, and accepts a new lesson');
+}
+
 async function main() {
   const base = new URL(process.argv[2] || 'http://127.0.0.1:3000');
   if (!['localhost', '127.0.0.1', '[::1]'].includes(base.hostname) || base.protocol !== 'http:') throw Error('Use a local HTTP test server.');
@@ -778,12 +1199,15 @@ async function main() {
     const tab = await fetch('http://127.0.0.1:' + port + '/json/new?about:blank', { method: 'PUT' }).then(r => r.json());
     page = await pageDriver(tab.webSocketDebuggerUrl, base.origin);
     try {
-      if (process.argv.includes('--quota')) await manualSaveAtLimit(page);
+      if (process.argv.includes('--search')) await runJournalSearchCases(page);
+      else if (process.argv.includes('--quota')) await manualSaveAtLimit(page);
       else {
         await scenarios(page);
-        await dateNotesAndAnswers(page);
+        const linkedFixture = await dateNotesAndAnswers(page);
         await teachingCardsFromMixedLanguageNotes(page);
         await chatTutor(page);
+        await deleteAndClear(page, linkedFixture);
+        await runJournalSearchCases(page);
       }
     }
     catch (error) {

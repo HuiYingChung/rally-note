@@ -1,7 +1,7 @@
 import { getDB } from './db';
 import { canCapture, captureErrors, captureNoteId, captureOriginal, LESSON_SELECTION_MESSAGE, type CaptureDraft } from './noteCapture';
 import { nowMs, TIMEZONE } from './clock';
-import { topicIdsForText } from './knowledge';
+import { inferredNoteTopicIds } from './knowledge';
 import type { LessonNote } from './types';
 
 export class CaptureLessonChanged extends Error {}
@@ -36,7 +36,7 @@ export async function commitCapturedNote(draft: CaptureDraft, withSummary: boole
   const note: LessonNote = { id, lessonId, date, kind: 'regular', originalText,
     acceptedTranscript: draft.acceptedTranscript?.trim() ? draft.acceptedTranscript : undefined,
     practiceTopics, coachReminders, aiSuggestions,
-    topicIds: topicIdsForText([originalText, practiceTopics, coachReminders, ...(aiSuggestions || [])].join('\n')),
+    topicIds: inferredNoteTopicIds({ originalText, practiceTopics, coachReminders, aiSuggestions }),
     createdAt: updatedAt, updatedAt };
   try {
     if (added && !linked) {

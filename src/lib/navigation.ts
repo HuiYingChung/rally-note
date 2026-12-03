@@ -1,5 +1,5 @@
 const origin = 'https://rallynote.invalid';
-const internalRoute = /^\/(?:calendar|notes(?:\/[^/]+(?:\/concept)?)?|records(?:\/cancellations)?|lessons\/(?:[^/]+)(?:\/(?:brief|cancel|reschedule))?|questions(?:\/new)?|topics\/[^/]+)\/?$/;
+const internalRoute = /^\/(?:calendar|settings|notes(?:\/[^/]+(?:\/concept)?)?|records(?:\/cancellations)?|lessons\/(?:[^/]+)(?:\/(?:brief|cancel|reschedule))?|questions(?:\/new)?|topics\/[^/]+)\/?$/;
 
 export function safeReturn(value: string | null | undefined, fallback: string): string {
   if (!value || !value.startsWith('/') || value.startsWith('//') || /[\\\u0000-\u001f]/.test(value)) return fallback;

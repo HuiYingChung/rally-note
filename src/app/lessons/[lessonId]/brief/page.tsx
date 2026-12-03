@@ -7,7 +7,7 @@ import { getAllLessons, getAllNotes, getAllQuestions } from '@/lib/db';
 import { assignPendingQuestion } from '@/lib/question-store';
 import { effectiveLessonStatus, formatDisplayDate, formatDisplayTime } from '@/lib/clock';
 import { useLessonClock } from '@/lib/useLessonClock';
-import { learningTopics, supportingNotes, topicIdsForText } from '@/lib/knowledge';
+import { learningTopics, noteTopicIds, supportingNotes } from '@/lib/knowledge';
 import { safeReturn, withReturn } from '@/lib/navigation';
 import type { CoachQuestion, Lesson } from '@/lib/types';
 
@@ -86,7 +86,7 @@ function Brief() {
   const pending = open.filter(q => !q.targetLessonId);
   const supporting = (data?.sources || []).filter(row => focus?.sourceNoteIds.includes(row.note.id));
   const first = supporting[0]?.note;
-  const firstTopics = first ? [...(first.topicIds ?? []), ...topicIdsForText(first.originalText + ' ' + first.practiceTopics)] : [];
+  const firstTopics = first ? noteTopicIds(first) : [];
   const topic = learningTopics.find(t => firstTopics.includes(t.id));
 
   return <main className="page-content">

@@ -2,6 +2,7 @@
 import { Suspense, useEffect, useState } from 'react';
 import { useRouter, useParams, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
+import LessonCoachLocationFields from '@/components/LessonCoachLocationFields';
 import { getLesson } from '@/lib/db';
 import type { Lesson } from '@/lib/types';
 import { effectiveLessonStatus, lessonStartMs, formatDisplayDate, formatDisplayTime } from '@/lib/clock';
@@ -99,16 +100,8 @@ function RescheduleForm() {
           <input id="time" type="time" value={time} onChange={e => setTime(e.target.value)} />
           {field('time')}
         </div>
-        <div className="form-group">
-          <label htmlFor="coach">Coach</label>
-          <input id="coach" type="text" value={coach} onChange={e => setCoach(e.target.value)} />
-          {field('coach')}
-        </div>
-        <div className="form-group">
-          <label htmlFor="location">Location</label>
-          <input id="location" type="text" value={location} onChange={e => setLocation(e.target.value)} />
-          {field('location')}
-        </div>
+        <LessonCoachLocationFields coach={coach} location={location} onCoachChange={setCoach}
+          onLocationChange={setLocation} errors={errors} />
         <div className="form-group">
           <label htmlFor="planNotes">Plan notes (optional)</label>
           <textarea id="planNotes" value={planNotes} onChange={e => setPlanNotes(e.target.value)} rows={3} />

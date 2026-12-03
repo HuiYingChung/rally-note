@@ -15,7 +15,7 @@ const DB_NAME = 'rally-note';
 const DB_VERSION = 2;
 
 interface RallyNoteDB extends DBSchema {
-  appMeta: { key: string; value: { id: string } };
+  appMeta: { key: string; value: { id: string; revision?: string; favorites?: string[] } };
   lessons: {
     key: string;
     value: Lesson;
@@ -144,8 +144,10 @@ export async function saveNote(note: LessonNote): Promise<void> {
 export async function updateNote(note: LessonNote): Promise<void> {
   const db = await getDB();
   const tx = db.transaction('lessonNotes', 'readwrite');
-  if (await tx.store.getKey(note.id) === undefined) throw new Error('This note was deleted.');
-  await Promise.all([tx.store.put(note), tx.done]);
+  const current = await tx.store.get(note.id);
+  if (!current) throw new Error('This note was deleted.');
+  // Editing note text may race with deletion of its lesson in another tab.
+  await Promise.all([tx.store.put({ ...note, lessonId: current.lessonId, kind: current.kind, date: current.date }), tx.done]);
 }
 
 export async function deleteNote(noteId: string): Promise<void> {

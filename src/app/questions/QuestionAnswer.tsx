@@ -12,7 +12,8 @@ type Mode = 'answer' | 'tie';
 
 export default function QuestionAnswer({ question, disabled }: { question: CoachQuestion; disabled: boolean }) {
   const [mode, setMode] = useState<Mode>();
-  const [answer, setAnswer] = useState('');
+  const [draftAnswer, setDraftAnswer] = useState<string>();
+  const answer = draftAnswer ?? question.answer ?? '';
   const [targets, setTargets] = useState<Destinations>();
   const [day, setDay] = useState('');
   const [lessonChoice, setLessonChoice] = useState('');
@@ -34,8 +35,8 @@ export default function QuestionAnswer({ question, disabled }: { question: Coach
   const today = todayLocal();
 
   useEffect(() => {
-    if (mode) answerField.current?.focus();
-    else opener.current?.focus();
+    if (mode === 'answer') answerField.current?.focus();
+    else if (!mode) opener.current?.focus();
   }, [mode]);
 
   useEffect(() => {
@@ -48,10 +49,15 @@ export default function QuestionAnswer({ question, disabled }: { question: Coach
   }, [mode, attempt]);
 
   function open(next: Mode, button: HTMLButtonElement) {
+    if (mode === next) {
+      if (mode === 'answer') answerField.current?.focus();
+      return;
+    }
+    if (!mode) {
+      setDay(''); setLessonChoice(''); setNoteChoice(''); setTargets(undefined);
+    }
     opener.current = button;
     setMode(next);
-    setAnswer(question.answer || '');
-    setDay(''); setLessonChoice(''); setNoteChoice(''); setTargets(undefined);
     setError(''); setNotice('');
   }
 
@@ -68,32 +74,31 @@ export default function QuestionAnswer({ question, disabled }: { question: Coach
     savingRef.current = true;
     setSaving(true); setError('');
     try {
-      await saveQuestionAnswer(question.id, answer, mode === 'tie' ? { lessonId, noteId } : undefined);
-      setNotice(mode === 'tie' ? 'Question and answer saved to the lesson note.' : 'Answer saved.');
+      if (mode === 'tie') {
+        await saveQuestionAnswer(question.id, '', { lessonId, noteId });
+        setNotice(question.answer ? 'Question and answer saved to the lesson note.' : 'Question saved to the lesson note.');
+      } else {
+        await saveQuestionAnswer(question.id, answer);
+        setDraftAnswer(undefined);
+        setNotice('Answer saved.');
+      }
       close();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'The answer could not be saved. Try again.');
     } finally { setSaving(false); savingRef.current = false; }
   }
 
-  return <div className={styles.answer}>
-    <div className={styles.answerActions}>
-      <button className="btn-link" type="button" aria-expanded={mode === 'answer'} disabled={busy || !!mode}
-        onClick={event => open('answer', event.currentTarget)}>{question.answer ? 'Edit answer' : 'Answer'}</button>
-      <button className="btn-link" type="button" aria-expanded={mode === 'tie'} disabled={busy || !!mode}
-        onClick={event => open('tie', event.currentTarget)}>Tie to a lesson</button>
-    </div>
+  return <>
+    <button className="btn-link" type="button" aria-expanded={mode === 'answer'} disabled={busy}
+      onClick={event => open('answer', event.currentTarget)}>{question.answer ? 'Edit answer' : 'Answer'}</button>
+    <button className="btn-link" type="button" aria-expanded={mode === 'tie'} disabled={busy}
+      onClick={event => open('tie', event.currentTarget)}>Tie to a lesson</button>
     {mode && <form className={styles.answerForm} aria-label={mode === 'tie' ? 'Tie to a lesson' : 'Answer question'}
       onSubmit={event => { event.preventDefault(); void save(); }}>
-      <div>
-        <label htmlFor={uid + '-answer'}>Coach’s answer</label>
-        <textarea id={uid + '-answer'} ref={answerField} required rows={3} value={answer} disabled={busy}
-          onChange={event => setAnswer(event.target.value)} />
-      </div>
       {mode === 'tie' && (!targets ? (error
         ? <button type="button" className="btn-link" onClick={() => { setError(''); setAttempt(a => a + 1); }}>Retry lesson calendar</button>
-        : <p role="status">Loading lessons…</p>) : !dates.length ? <p>No lessons available. Add a lesson to save the question and answer to its note.</p> : <>
-        <DatePicker label="Lesson date" markedDates={dates} markerLabel="Lesson" value={day} disabled={busy}
+        : <p role="status">Loading lessons…</p>) : !dates.length ? <p>No lessons available. Add a lesson to link this question.</p> : <>
+        <DatePicker label="Lesson date" markedDates={dates} markerLabel="Lesson" value={day} disabled={busy} defaultOpen
           initialMonth={dates.find(date => date >= today) || dates[dates.length - 1]}
           onChange={date => { setDay(date); setLessonChoice(''); setNoteChoice(''); setError(''); }} />
         {day && (lessons.length ? <div>
@@ -111,14 +116,22 @@ export default function QuestionAnswer({ question, disabled }: { question: Coach
           ]} onChange={value => { setNoteChoice(value); setError(''); }} />
         </div> : <p>This will create a note for the selected lesson.</p>)}
       </>)}
+      {mode === 'answer' && <div>
+        <label htmlFor={uid + '-answer'}>Record the answer</label>
+        <textarea id={uid + '-answer'} ref={answerField} required rows={3} value={answer} disabled={busy}
+          onChange={event => setDraftAnswer(event.target.value)} />
+      </div>}
       {error && <p className="field-error" role="alert">{error}</p>}
       <div className="action-stack">
         <button className="btn-primary" type="submit" disabled={busy || (mode === 'tie' && (!lessonId || (!!notes.length && !noteId)))}>
-          {saving ? 'Saving…' : mode === 'tie' ? 'Save to note' : 'Save answer'}
+          {saving ? 'Saving…' : mode === 'tie' ? 'Save to note' : 'Save'}
         </button>
-        <button className="btn-secondary" type="button" disabled={busy} onClick={close}>Cancel</button>
+        <button className="btn-secondary" type="button" disabled={busy} onClick={() => {
+          if (mode === 'answer') setDraftAnswer(undefined);
+          close();
+        }}>Cancel</button>
       </div>
     </form>}
-    {notice && <p role="status" className={styles.source}>{notice}</p>}
-  </div>;
+    {notice && <p role="status" className={styles.answerNotice}>{notice}</p>}
+  </>;
 }

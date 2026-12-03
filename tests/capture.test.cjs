@@ -74,6 +74,7 @@ test('standalone and inline-lesson captures retain their date, reviewed sources 
   assert.equal(db.state.lessons.size, 0);
 
   const inline = { ...draft, id: 'capture-inline', newLesson: { time: '10:00', coach: 'Morgan', location: 'North' } };
+  delete inline.tieToLesson; // An older saved inline draft predates the checkbox.
   const inlineId = await commitCapturedNote(inline, false);
   const linked = db.state.lessonNotes.get(inlineId);
   assert.equal(linked.originalText, draft.originalText);
@@ -87,6 +88,25 @@ test('standalone and inline-lesson captures retain their date, reviewed sources 
   db.failWrite = '';
 
   await assert.rejects(commitCapturedNote({ ...inline, id: 'invalid-inline', newLesson: { ...inline.newLesson, coach: '' } }, false), /coach/);
+  assert.equal(db.state.lessons.size, 1);
+});
+
+test('a pending lesson tie blocks a standalone save until the user unchecks it', async t => {
+  const { commitCapturedNote } = require('../src/lib/captureStorage');
+  const draft = { ...newCaptureDraft('capture-pending-tie', '', '/notes'), selectedDay: lesson.date,
+    tieToLesson: true, originalText: 'I practiced backhand clears.' };
+  const db = require('./memory-database.cjs').database({ lessons: [lesson], lessonNotes: [], workingState: [draft] });
+  t.mock.method(require('../src/lib/db'), 'getDB', async () => db);
+  assert.deepEqual(captureErrors(draft, undefined), ['Choose a lesson or add a missing lesson.']);
+  await assert.rejects(commitCapturedNote(draft, false), /Choose a lesson or add a missing lesson\./);
+  assert.equal(db.state.lessonNotes.size, 0);
+  assert.equal(db.state.workingState.get(draft.id).tieToLesson, true);
+
+  const id = await commitCapturedNote({ ...draft, tieToLesson: false }, false);
+  const standalone = db.state.lessonNotes.get(id);
+  assert.equal(standalone.lessonId, '');
+  assert.equal(standalone.date, lesson.date);
+  assert.equal(standalone.originalText, draft.originalText);
   assert.equal(db.state.lessons.size, 1);
 });
 
@@ -121,6 +141,7 @@ function capturePage(initial, { fetcher, commit } = {}) {
   let effects = [];
   const TutorChat = () => null;
   const DatePicker = () => null;
+  const LessonCoachLocationFields = () => null;
   const update = (patch, dirty = true) => { data.current = { ...data.current, ...patch, dirty: data.current.dirty || dirty }; };
   const React = {
     useState(defaultValue) {
@@ -136,6 +157,7 @@ function capturePage(initial, { fetcher, commit } = {}) {
   };
   const imports = {
     react: React, '@/components/DatePicker': DatePicker, '@/components/TutorChat': TutorChat,
+    '@/components/LessonCoachLocationFields': LessonCoachLocationFields,
     '@/components/useNoteCaptureDraft': { useNoteCaptureDraft: () => ({
       draft: data.current, data, update, writes: { current: Promise.resolve() }, leave: route => left.push(route), warning: '',
       discard: async route => left.push(route)
@@ -167,14 +189,38 @@ function capturePage(initial, { fetcher, commit } = {}) {
     assert.ok(item, name); return item.props.onClick();
   };
   const input = (id, value) => render().find(n => n.props.id === id).props.onChange({ target: { value } });
-  return { data, left, render, button, input, string, TutorChat, DatePicker, fetcher };
+  return { data, left, render, button, input, string, TutorChat, DatePicker, LessonCoachLocationFields, fetcher };
 }
+
+test('unchecking a restored inline lesson keeps the note and date and closes the lesson fields', async () => {
+  const draft = { ...newCaptureDraft('capture-old-inline', '', '/notes'), originalText: 'My backhand practice',
+    selectedDay: lesson.date, newLesson: { time: '09:00', coach: 'Sam', location: 'South' } };
+  delete draft.tieToLesson;
+  let saved;
+  const page = capturePage(draft, { commit: async current => { saved = current; return 'saved'; } });
+  page.render(); await tick();
+  const checkbox = () => page.render().find(node => node.type === 'input' && node.props.type === 'checkbox');
+  assert.equal(checkbox().props.checked, true);
+  const lessonFields = () => page.render().find(node => node.type === page.LessonCoachLocationFields);
+  assert.equal(lessonFields().props.coach, 'Sam');
+  assert.equal(lessonFields().props.location, 'South');
+  checkbox().props.onChange({ target: { checked: false }, currentTarget: { checked: false } });
+  assert.equal(checkbox().props.checked, false);
+  assert.ok(!lessonFields());
+  await page.button('Save');
+  assert.equal(saved.tieToLesson, false);
+  assert.ok(!saved.newLesson && !saved.chosenLessonId);
+  assert.equal(saved.selectedDay, lesson.date);
+  assert.equal(saved.originalText, draft.originalText);
+});
 
 test('unfinished tutor chats resume per lesson; finishing closes chat for the whole editable note', async () => {
   const draft = newCaptureDraft('capture-test1234', 'first', '/lessons/first');
+  delete draft.tieToLesson; // Previously saved lesson-bound drafts must still open with their lesson selected.
   draft.originalText = 'I worked on my serve today.';
   const page = capturePage(draft);
   page.render(); await tick();
+  assert.equal(page.render().find(node => node.type === 'input' && node.props.type === 'checkbox').props.checked, true);
   // Chat button is visible on the capture step.
   const chatButtonLabel = 'Chat with your AI tutor (optional)';
   const resumeButtonLabel = 'Resume chat';
@@ -341,8 +387,9 @@ test('browser Back offers a dirty draft; refresh migrates a legacy transcript; d
   let ui = mount(); ui.render(); await tick();
   let draft = ui.render(); const id = draft.data.current.id;
   assert.equal(draft.data.current.entryContext, origin);
-  draft.update({ originalText: 'Type then speak', acceptedTranscript: 'Original memo', step: 'transcript' });
+  draft.update({ originalText: 'Type then speak', acceptedTranscript: 'Original memo', step: 'transcript', tieToLesson: true });
   await draft.writes.current;
+  assert.equal(JSON.parse(sessions.get(id)).tieToLesson, true);
   h.back(); assert.equal(backRequests, 1); assert.equal(h.state.captureMark, 'guard');
   assert.equal(draft.data.current.acceptedTranscript, 'Original memo');
   ui.unmount(); sessions.clear(); // Refresh exercises the IndexedDB copy.
@@ -352,6 +399,8 @@ test('browser Back offers a dirty draft; refresh migrates a legacy transcript; d
   assert.equal(draft.data.current.originalText, 'Type then speak\n\nOriginal memo');
   assert.equal(draft.data.current.acceptedTranscript, '');
   assert.equal(draft.data.current.dirty, true);
+  assert.equal(draft.data.current.tieToLesson, true);
+  assert.deepEqual(captureErrors(draft.data.current, undefined), ['Choose a lesson or add a missing lesson.']);
   discardFails = true;
   await assert.rejects(() => draft.discard(origin));
   assert.equal(persisted.has(id), true); assert.deepEqual(replaced, []);

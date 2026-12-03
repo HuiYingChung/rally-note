@@ -2,11 +2,11 @@
 import { Suspense, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
+import LessonCoachLocationFields from '@/components/LessonCoachLocationFields';
 import { saveLesson } from '@/lib/db';
 import type { Lesson } from '@/lib/types';
 import { lessonStartMs, now, TIMEZONE, todayLocal } from '@/lib/clock';
 import { safeReturn } from '@/lib/navigation';
-import { returnLabel } from '@/lib/navigation-label';
 import { isCalendarDate } from '@/lib/noteViews';
 
 function uid() {
@@ -71,7 +71,6 @@ function NewLessonForm() {
 
   return (
     <main className="page-content">
-      <Link href={origin} className="back-link">{returnLabel(origin)}</Link>
       <h1 className="page-title">Add a Lesson</h1>
       <p className="meta mb-4">Past lessons are logged as completed. Future lessons are scheduled.</p>
       <form onSubmit={handleSubmit} noValidate>
@@ -85,16 +84,8 @@ function NewLessonForm() {
           <input id="time" type="time" value={time} onChange={e => setTime(e.target.value)} aria-required="true" />
           {field('time')}
         </div>
-        <div className="form-group">
-          <label htmlFor="coach">Coach</label>
-          <input id="coach" type="text" value={coach} onChange={e => setCoach(e.target.value)} placeholder="Coach name" aria-required="true" />
-          {field('coach')}
-        </div>
-        <div className="form-group">
-          <label htmlFor="location">Location</label>
-          <input id="location" type="text" value={location} onChange={e => setLocation(e.target.value)} placeholder="Court / venue" aria-required="true" />
-          {field('location')}
-        </div>
+        <LessonCoachLocationFields coach={coach} location={location} onCoachChange={setCoach}
+          onLocationChange={setLocation} errors={errors} />
         <div className="form-group">
           <label htmlFor="planNotes">Plan notes (optional)</label>
           <textarea id="planNotes" value={planNotes} onChange={e => setPlanNotes(e.target.value)} rows={3} placeholder="Any focus or goals for this lesson…" />

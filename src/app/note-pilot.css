@@ -59,7 +59,7 @@
 
 .pilot-times input:checked { background: var(--court); box-shadow: inset 0 0 0 3px var(--paper); }
 .pilot-times input:checked + span time { font-weight: 700; }
-.pilot-times input:disabled + span { text-decoration: line-through; }
+.pilot-times input:disabled + span { color: var(--disabled-ink); }
 .pilot-screen .pilot-writing h2 { margin-bottom: .35rem; }
 .pilot-writing textarea {
   display: block;

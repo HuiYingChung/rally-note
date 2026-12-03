@@ -2,7 +2,7 @@ import { effectiveLessonStatus, isPast, todayLocal } from './clock';
 import { isCalendarDate } from './noteViews';
 import type { Lesson, WorkingState } from './types';
 
-export const LESSON_SELECTION_MESSAGE = 'The selected lesson is unavailable. Choose another lesson or save without a lesson.';
+export const LESSON_SELECTION_MESSAGE = 'The selected lesson is unavailable. Choose another lesson or uncheck “Tie to a lesson”.';
 
 export function captureNoteId(draftId: string): string {
   return 'note-' + draftId.replace(/^capture-/, '');
@@ -35,6 +35,7 @@ export function canCapture(lesson: Lesson | undefined): lesson is Lesson {
 
 export function captureErrors(draft: WorkingState, lesson: Lesson | undefined): string[] {
   const errors: string[] = [];
+  if (draft.tieToLesson && !draft.chosenLessonId && !draft.newLesson) errors.push('Choose a lesson or add a missing lesson.');
   if (draft.chosenLessonId && !canCapture(lesson)) errors.push(LESSON_SELECTION_MESSAGE);
   const day = lesson?.date || draft.selectedDay || '';
   if (!isCalendarDate(day) && !draft.chosenLessonId) errors.push('Choose a date for this note.');

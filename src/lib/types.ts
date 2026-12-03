@@ -51,7 +51,8 @@ export interface NoteQuestionLink {
   noteId: string;
   questionId: string;
   wording: string; // snapshot at time of link
-  answer?: string; // present only when the user ties the coach's answer to this note
+  tiedToNote?: true; // Explicitly saved to this note, including before an answer is available.
+  answer?: string;
   status: QuestionStatus; // last displayed status
 }
 
@@ -102,6 +103,7 @@ export interface WorkingState extends TutorConversation {
   chatFinished?: boolean;
   step: 'pick-lesson' | 'capture' | 'transcript' | 'summary' | 'chat';
   chosenLessonId?: string;
+  tieToLesson?: boolean;
   selectedDay?: string;
   newLesson?: { time: string; coach: string; location: string };
   aiSuggestions?: string[];
