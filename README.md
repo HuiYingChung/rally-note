@@ -2,19 +2,17 @@
 
 [Try the live prototype](https://badminton-rally-note.vercel.app/calendar)
 
-RallyNote is a mobile-first badminton lesson journal with an optional AI Tutor powered by IBM watsonx.ai.
+I built RallyNote because it’s easy to forget a coach’s feedback between badminton lessons. The journal gives players a place to reflect after class and decide what to take back onto the court.
 
-## Why I built it
+## How IBM watsonx.ai supports active learning
 
-Between lessons, it’s easy to forget a coach’s feedback or lose track of what to practice. I designed RallyNote to help players carry that feedback from one session to the next.
+My original design used IBM watsonx.ai to summarize notes. Now it also powers an AI Tutor. Once a player describes their practice, every tutor reply must build on what the player just said and end with exactly one open-ended badminton question. This prompts the player to recall what they noticed, explain a decision, or choose what to try next. They decide what to keep in an editable practice note.
 
 ## Design and outcome
 
-I mapped user stories and flows, then developed mobile wireframes and a [Figma prototype](https://www.figma.com/proto/rVE4RFUQfcHEc063YnrPlr/Badminton-App?page-id=65%3A406&node-id=65-410&starting-point-node-id=65%3A410). I refined the working app through usability testing.
+I developed user stories, mapped flows, and turned mobile wireframes into a [Figma prototype](https://www.figma.com/proto/rVE4RFUQfcHEc063YnrPlr/Badminton-App?page-id=65%3A406&node-id=65-410&starting-point-node-id=65%3A410). I refined the working app through usability testing. Players can manage lessons, revisit notes and prepare questions for their coach.
 
-I first designed the note-taking flow to use IBM watsonx.ai only for summaries. Today, watsonx.ai powers the AI Tutor. When a player starts a reflection, the tutor asks guided follow-up questions to help them think more deeply about their practice. They can turn that conversation into an editable note.
-
-Players can also manage lessons, revisit notes and prepare questions for their coach. Next, I’ll test whether the tutor’s questions help players identify what they want to work on next time.
+**Next step.** I’ll test whether players can use a tutor conversation to identify one thing they want to work on and return to it at their next practice.
 
 ## Technical overview
 
@@ -36,7 +34,7 @@ flowchart TD
     Player["Player"] <-->|Write and review| App["RallyNote"]
     App <-->|Save and find entries| DB[(Browser IndexedDB)]
     App <-->|Optional AI requests| API["Server API"]
-    API <-->|Drafts and suggestions| AI["IBM watsonx.ai"]
+    API <-->|Guided questions and drafts| AI["IBM watsonx.ai"]
 ```
 
 **Stack.** Next.js, React and TypeScript on Vercel. Redis handles quotas and caching for public AI requests.
