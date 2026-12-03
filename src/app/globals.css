@@ -12,6 +12,7 @@
   --gutter: clamp(1rem, 5.6vw, 1.75rem);
   --tab-height: 4.1rem;
   color-scheme: light;
+  scrollbar-gutter: stable;
 }
 
 body {
@@ -32,7 +33,7 @@ body {
 }
 
 .app-masthead { display: flex; align-items: center; padding-top: 1rem; min-height: calc(1rem + 44px); }
-body:has(.pilot-masthead) > .app-masthead { display: none; }
+body:has(.pilot-masthead):not(:has([data-navigation-pending])) > .app-masthead { display: none; }
 
 .pilot-wordmark {
   display: inline-flex;

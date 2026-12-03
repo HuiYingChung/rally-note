@@ -1,8 +1,8 @@
 'use client';
 
 import { Suspense, useEffect, useState } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
-import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
+import Link from '@/components/AppNavigation';
 import PagerButton from '@/components/PagerButton';
 import { getAllLessons, getAllNotes } from '@/lib/db';
 import type { Lesson, LessonNote } from '@/lib/types';
@@ -29,7 +29,6 @@ function NoteMark() {
 }
 
 function CalendarContent() {
-  const router = useRouter();
   const search = useSearchParams();
   const ref = useLessonClock();
   const today = toLocalDate(ref);
@@ -92,7 +91,7 @@ function CalendarContent() {
   const { days, firstWeekday } = monthDays(month);
   const monthName = new Date(month + '-01T12:00Z').toLocaleString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
   function moveMonth(offset: number) {
-    router.replace('/calendar?month=' + shiftMonth(month, offset), { scroll: false });
+    window.history.replaceState(null, '', '/calendar?month=' + shiftMonth(month, offset));
   }
   return (
     <main className="page-content">

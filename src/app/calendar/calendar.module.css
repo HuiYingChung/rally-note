@@ -2,13 +2,12 @@
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  margin-block: 1rem .6rem;
+  margin-block-end: .6rem;
 }
 
 .month h2 { margin: 0; text-align: center; }
 
-.pageHeading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1.25rem; }
-.pageHeading h1 { margin: 0; }
+.pageHeading { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; }
 .pageHeading a { display: inline-flex; align-items: center; min-height: 2.75rem; }
 
 .recordSection + .recordSection {

@@ -1,7 +1,7 @@
 'use client';
 import { Suspense, useEffect, useRef, useState } from 'react';
-import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
+import Link, { useAppRouter } from '@/components/AppNavigation';
+import { useSearchParams } from 'next/navigation';
 import { getAllLessons, getLesson, getNote } from '@/lib/db';
 import { formatDisplayDate, formatDisplayTime, lessonStartMs, now } from '@/lib/clock';
 import { safeReturn, withReturn } from '@/lib/navigation';
@@ -66,7 +66,7 @@ function QuestionForm({ sourceId, from, fromConcept, checkingView, formUrl, card
   sourceId: string; from: string; fromConcept: boolean; checkingView: boolean; formUrl: string;
   cardId?: string;
 }) {
-  const router = useRouter();
+  const router = useAppRouter();
   const field = useRef<HTMLTextAreaElement>(null);
   const busy = useRef(false);
   const active = useRef(true);

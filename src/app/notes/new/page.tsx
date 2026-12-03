@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import DatePicker from '@/components/DatePicker';
-import LessonCoachLocationFields from '@/components/LessonCoachLocationFields';
+import LessonEntryFields from '@/components/LessonEntryFields';
 import TutorChat from '@/components/TutorChat';
 import PilotWordmark from '@/components/PilotWordmark';
 import { useNoteCaptureDraft } from '@/components/useNoteCaptureDraft';
@@ -317,11 +317,8 @@ export default function NewNotePage() {
           Add missing lesson</label>
       </fieldset>}
       {inlineLesson && <div className={styles.inlineLesson}>
-        <label htmlFor="inline-lesson-time">Time
-          <input id="inline-lesson-time" type="time" disabled={saving} value={inlineLesson.time}
-            onChange={event => change({ newLesson: { ...inlineLesson, time: event.target.value } })} />
-        </label>
-        <LessonCoachLocationFields idPrefix="inline-lesson-" disabled={saving}
+        <LessonEntryFields idPrefix="inline-lesson-" disabled={saving}
+          time={inlineLesson.time} onTimeChange={time => change({ newLesson: { ...inlineLesson, time } })}
           coach={inlineLesson.coach} location={inlineLesson.location}
           onCoachChange={coach => change({ newLesson: { ...inlineLesson, coach } })}
           onLocationChange={location => change({ newLesson: { ...inlineLesson, location } })} />

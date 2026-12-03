@@ -1,6 +1,6 @@
 'use client';
 import { Suspense, useEffect, useMemo, useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/AppNavigation';
 import PagerButton from '@/components/PagerButton';
 import { useParams, usePathname, useSearchParams } from 'next/navigation';
 import { getNote, getLesson } from '@/lib/db';
@@ -10,8 +10,7 @@ import { formatDisplayDate, formatDisplayTime } from '@/lib/clock';
 import { safeReturn, withReturn } from '@/lib/navigation';
 import styles from '../../note-layout.module.css';
 
-function Concept() {
-  const { noteId } = useParams<{ noteId: string }>();
+function Concept({ noteId }: { noteId: string }) {
   const path = usePathname();
   const params = useSearchParams();
   const parent = safeReturn(params.get('from'), '/notes/' + encodeURIComponent(noteId));
@@ -83,5 +82,6 @@ function Concept() {
 }
 
 export default function RelatedConceptPage() {
-  return <Suspense fallback={<p className="page-content">Loading…</p>}><Concept /></Suspense>;
+  const { noteId } = useParams<{ noteId: string }>();
+  return <Suspense fallback={<p className="page-content">Loading…</p>}><Concept key={noteId} noteId={noteId} /></Suspense>;
 }

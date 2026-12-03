@@ -1,6 +1,6 @@
 'use client';
 import { Suspense, useEffect, useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/AppNavigation';
 import { useParams, usePathname, useSearchParams } from 'next/navigation';
 import { getAllLessons, getAllNotes } from '@/lib/db';
 import { formatDisplayDate, formatDisplayTime, nextScheduledLesson } from '@/lib/clock';

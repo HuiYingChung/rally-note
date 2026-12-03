@@ -1,6 +1,6 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useAppRouter } from '@/components/AppNavigation';
 import { deleteWorkingState, getNote, getWorkingState, saveWorkingState } from '@/lib/db';
 import { captureNoteId, captureOriginal, captureOrigin, newCaptureDraft, type CaptureDraft } from '@/lib/noteCapture';
 import { safeReturn, withReturn } from '@/lib/navigation';
@@ -15,7 +15,7 @@ function rememberDraft(draft: CaptureDraft) {
 }
 
 export function useNoteCaptureDraft(onBack: BackHandler) {
-  const router = useRouter();
+  const router = useAppRouter();
   const [draft, setDraft] = useState<CaptureDraft | null>(null);
   const [warning, setWarning] = useState('');
   const data = useRef<CaptureDraft | null>(null);

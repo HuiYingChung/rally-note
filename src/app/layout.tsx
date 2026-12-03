@@ -4,6 +4,7 @@ import './note-pilot.css';
 import StorageGate from '@/components/StorageGate';
 import BottomNav from '@/components/BottomNav';
 import PilotWordmark from '@/components/PilotWordmark';
+import { AppNavigation, NavigationContent } from '@/components/AppNavigation';
 
 export const metadata: Metadata = {
   title: 'RallyNote',
@@ -18,8 +19,10 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body>
-        <header className="app-masthead"><PilotWordmark /></header>
-        <StorageGate>{children}<BottomNav /></StorageGate>
+        <AppNavigation>
+          <header className="app-masthead"><PilotWordmark /></header>
+          <StorageGate><NavigationContent>{children}</NavigationContent><BottomNav /></StorageGate>
+        </AppNavigation>
       </body>
     </html>
   );

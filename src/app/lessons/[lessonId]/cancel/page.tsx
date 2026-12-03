@@ -1,8 +1,8 @@
 'use client';
 
 import { Suspense, useEffect, useRef, useState } from 'react';
-import { useRouter, useParams, useSearchParams } from 'next/navigation';
-import Link from 'next/link';
+import { useParams, useSearchParams } from 'next/navigation';
+import Link, { useAppRouter } from '@/components/AppNavigation';
 import { cancelLesson, getLesson } from '@/lib/db';
 import type { Lesson } from '@/lib/types';
 import { effectiveLessonStatus, formatDisplayDate, formatDisplayTime } from '@/lib/clock';
@@ -10,9 +10,8 @@ import { useLessonClock } from '@/lib/useLessonClock';
 import { safeReturn } from '@/lib/navigation';
 import WrappingSelect from '@/components/WrappingSelect';
 
-function CancellationForm() {
-  const { lessonId } = useParams<{ lessonId: string }>();
-  const router = useRouter();
+function CancellationForm({ lessonId }: { lessonId: string }) {
+  const router = useAppRouter();
   const params = useSearchParams();
   const record = '/lessons/' + encodeURIComponent(lessonId);
   const parent = safeReturn(params.get('from'), record);
@@ -96,5 +95,6 @@ function CancellationForm() {
 }
 
 export default function CancelLessonPage() {
-  return <Suspense fallback={<div className="page-content"><p>Loading…</p></div>}><CancellationForm /></Suspense>;
+  const { lessonId } = useParams<{ lessonId: string }>();
+  return <Suspense fallback={<div className="page-content"><p>Loading…</p></div>}><CancellationForm key={lessonId} lessonId={lessonId} /></Suspense>;
 }

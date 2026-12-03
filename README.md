@@ -31,7 +31,7 @@ The teaching library contains 100 English badminton cards. **Find related concep
 
 RallyNote uses the current time and shows lesson dates in the America/Chicago time zone. When you first open a new journal, it adds past lessons with practice notes and schedules a sample lesson two calendar days ahead. Open any calendar date to see its notes and lessons, write a standalone note or add a lesson. Completed lessons are shaded, and cancelled lessons remain available in Lessons. The journal keeps the saved dates on later visits.
 
-Open **Settings** from the calendar to save up to five coaches and five locations. These choices appear when creating or rescheduling a lesson and when adding a missing lesson while writing a note. You can also enter a one-time name or location. **Clear all data** is at the bottom of Settings.
+Open **Settings** from the calendar to save up to five coaches, five locations and five lesson times. These choices appear when creating or rescheduling a lesson and when adding a missing lesson while writing a note. Choose a saved coach or location in the same field where you type a new one. Select **Use saved times** to fill in a time, or enter it directly. **Clear all data** is at the bottom of Settings.
 
 ## Checks
 
@@ -44,6 +44,8 @@ npm run build
 For the optional browser check, run a local server in fixture mode. In a second terminal run `node tests/browser-smoke.cjs http://127.0.0.1:3000`. The script opens an isolated Chromium profile. Set `CHROME_PATH` to a local Chrome executable if automatic discovery needs help.
 
 To run the search checks separately, use `node tests/browser-smoke.cjs http://127.0.0.1:3000 --search`. The script adds 16 synthetic notes to a disposable journal and compares exact result IDs for keyword, topic and combined searches.
+
+Use `--layout` to compare page alignment or `--navigation` to check screen transitions in a fresh test journal.
 
 The browser smoke test covers the full **Chat with your AI tutor** flow: greeting, open/cancel preserving draft, early Finish with unsent composer text, all three follow-up rounds with the final learner answer included, reflect failure recovery, and draft persistence across a simulated refresh.
 

@@ -1,6 +1,6 @@
 'use client';
 import { Suspense, useEffect, useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/AppNavigation';
 import { useSearchParams } from 'next/navigation';
 import { getAllCancellations, getAllLessons, getAllNotes } from '@/lib/db';
 import type { Cancellation } from '@/lib/types';

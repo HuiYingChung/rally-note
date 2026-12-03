@@ -1,7 +1,7 @@
 'use client';
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
+import Link, { useAppRouter } from '@/components/AppNavigation';
+import { useSearchParams } from 'next/navigation';
 import WrappingSelect from '@/components/WrappingSelect';
 import { getAllNotes, getAllLessons, getAllCancellations } from '@/lib/db';
 import { getSavedAnswerLinks } from '@/lib/question-store';
@@ -33,7 +33,7 @@ interface NotesData {
 
 function NotesContent() {
   const params = useSearchParams();
-  const router = useRouter();
+  const router = useAppRouter();
   const [search, setSearch] = useState<{ view: string; keyword: string }>();
   const results = useRef<HTMLElement>(null);
   const topic = params.get('topic') || '';

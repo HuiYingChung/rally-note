@@ -1,4 +1,5 @@
-.pilot-screen { min-height: 100svh; padding-top: 1rem; }
+.pilot-screen { min-height: 100svh; }
+.page-content:has(> .pilot-masthead) { padding-top: 1rem; }
 .pilot-masthead {
   display: flex;
   flex-wrap: wrap;

@@ -1,0 +1,13 @@
+.timeLabel { display: flex; align-items: center; justify-content: space-between; }
+.timeLabel button { min-height: 2.75rem; }
+.times:not([hidden]) { display: grid; grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); gap: .5rem; margin-block: .25rem .65rem; }
+.entry { position: relative; }
+.entry input[role="combobox"] { padding-inline-end: 2.85rem; }
+.arrow { position: absolute; inset-block: 0; inset-inline-end: 0; width: 2.8rem; display: grid; place-items: center; color: inherit; }
+.arrow svg { pointer-events: none; }
+.options { margin: 0; padding: 0; list-style: none; border: 1px solid var(--court); border-top: 0; background: var(--paper); }
+.options li { display: flex; align-items: center; min-height: 2.75rem; padding: .5rem .9rem; cursor: pointer; }
+.options li[aria-selected="true"] { background: var(--court); color: var(--paper); }
+@media (hover: hover) {
+  .options li:hover { box-shadow: inset 0 0 0 1px var(--court); }
+}

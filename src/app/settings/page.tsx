@@ -1,6 +1,6 @@
 'use client';
 
-import Link from 'next/link';
+import Link from '@/components/AppNavigation';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import DeleteItemButton from '@/components/DeleteItemButton';
@@ -13,9 +13,12 @@ function favoriteRow(value: string) {
   return { id: crypto.randomUUID(), value };
 }
 
+const itemLabels = { coaches: 'Coach', locations: 'Location', times: 'Time' };
+
 function FavoriteList({ list, initial }: { list: keyof LessonFavorites; initial: string[] }) {
-  const singular = list === 'coaches' ? 'coach' : 'location';
-  const title = list === 'coaches' ? 'Favorite coaches' : 'Favorite locations';
+  const label = itemLabels[list];
+  const singular = label.toLowerCase();
+  const title = 'Favorite ' + list;
   const [rows, setRows] = useState(() => initial.map(favoriteRow));
   const [changed, setChanged] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -60,7 +63,7 @@ function FavoriteList({ list, initial }: { list: keyof LessonFavorites; initial:
     <h2 id={list + '-title'} className="section-title">{title}</h2>
     {rows.length > 0 && <ol className={styles.rows}>
       {rows.map((row, index) => <li className={styles.row} key={row.id}>
-        <input id={row.id} type="text" aria-label={(list === 'coaches' ? 'Coach ' : 'Location ') + (index + 1)}
+        <input id={row.id} type={list === 'times' ? 'time' : 'text'} aria-label={label + ' ' + (index + 1)}
           autoComplete="off" value={row.value} disabled={saving}
           onChange={event => edit(rows.map(item => item.id === row.id ? { ...item, value: event.target.value } : item))} />
         <button type="button" className="btn-link" aria-label={'Remove ' + singular + ' ' + (index + 1)} disabled={saving}
@@ -103,17 +106,18 @@ function Settings() {
   return <main className="page-content">
     <Link className="back-link" href={calendar}>Back to Calendar</Link>
     <h1 className="page-title">Settings</h1>
-    <p>Save up to five coaches and five locations to choose from when adding a lesson.</p>
+    <p>Save up to five favorites in each category to use when recording a lesson.</p>
     {favorites ? <>
       <FavoriteList list="coaches" initial={favorites.coaches} />
       <FavoriteList list="locations" initial={favorites.locations} />
+      <FavoriteList list="times" initial={favorites.times} />
     </> : failed ? <>
       <p role="alert">Could not load your favorites.</p>
       <button className="btn-link" onClick={() => setAttempt(n => n + 1)}>Try again</button>
     </> : <p role="status">Loading favorites…</p>}
     <div className={styles.clear}>
       <DeleteItemButton label="Clear all data" text="Clear all data" title="Clear all data?"
-        confirmation="This permanently deletes all RallyNote lessons, notes, questions, answers, drafts, cancellation history, and favorite coaches and locations in this browser."
+        confirmation="This permanently deletes all RallyNote lessons, notes, questions, answers, drafts, cancellation history, and favorite coaches, locations and times in this browser."
         onDelete={async () => {
           await clearAllData();
           window.location.replace('/calendar?cleared=1');

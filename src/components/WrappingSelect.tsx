@@ -10,12 +10,16 @@ type Props = {
   disabled?: boolean;
 };
 
+export function DropdownChevron() {
+  return <svg aria-hidden="true" focusable="false" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6">
+    <path d="m3 6 5 5 5-5" />
+  </svg>;
+}
+
 export function DropdownDisplay({ label }: { label: string }) {
   return <span className={styles.display} aria-hidden="true">
     <span>{label}</span>
-    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6">
-      <path d="m3 6 5 5 5-5" />
-    </svg>
+    <DropdownChevron />
   </span>;
 }
 
