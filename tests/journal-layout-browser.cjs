@@ -56,18 +56,22 @@ function geometry() {
     overflow: document.documentElement.scrollWidth > innerWidth || (framed && screen.scrollWidth > screen.clientWidth), escaped };
 }
 
+async function checkUnframedViewport(p, width, touch) {
+  await p.call('Emulation.setDeviceMetricsOverride', { width, height: 768, deviceScaleFactor: 1, mobile: touch });
+  if (touch) await p.call('Emulation.setTouchEmulationEnabled', { enabled: true });
+  const input = touch ? '(pointer: coarse) and (hover: none)' : '(pointer: fine) and (hover: hover)';
+  assert.ok(await p.evaluate(query => matchMedia(query).matches, input), 'Expected test input ' + input);
+  const { framed, statusVisible, nav, viewportBottom } = await p.evaluate(geometry);
+  assert.ok(!framed && !statusVisible && Math.abs(nav.bottom - viewportBottom) <= 1,
+    'Narrow windows and touch tablets should use the full viewport at ' + width + 'px');
+}
+
 async function runJournalLayoutCases(p) {
   const failures = [];
   await p.go('/calendar');
   await p.wait(() => Boolean(document.querySelector('button[aria-label="Next month"]')));
-  for (const [width, touch] of [[899, false], [1024, true]]) {
-    await p.call('Emulation.setDeviceMetricsOverride', { width, height: 768, deviceScaleFactor: 1, mobile: touch });
-    await p.call('Emulation.setTouchEmulationEnabled', { enabled: touch });
-    const { framed, statusVisible, nav, viewportBottom } = await p.evaluate(geometry);
-    assert.ok(!framed && !statusVisible && Math.abs(nav.bottom - viewportBottom) <= 1,
-      'Narrow windows and touch tablets should use the full viewport at ' + width + 'px');
-  }
-  await p.call('Emulation.setTouchEmulationEnabled', { enabled: false });
+  // Run all mouse checks first. Disabling touch emulation restores the host's physical inputs.
+  await checkUnframedViewport(p, 899, false);
   for (const height of [520, 720, 1080]) {
     await p.call('Emulation.setDeviceMetricsOverride', { width: 1280, height, deviceScaleFactor: 1, mobile: false });
     const { bodyRatio, displayRatio, fits, layoutWidth, gutters } = await p.evaluate(() => {
@@ -85,8 +89,9 @@ async function runJournalLayoutCases(p) {
     assert.ok(fits && layoutWidth >= 320, 'Complete phone and usable layout at height ' + height);
     assert.deepEqual(gutters, ['16px', '16px'], 'App content gutters inside the desktop phone');
   }
-  for (const width of [320, 1100]) {
+  for (const width of [1100, 320]) {
     await p.call('Emulation.setDeviceMetricsOverride', { width, height: 830, deviceScaleFactor: 1, mobile: width < 500 });
+    if (width === 320) await p.call('Emulation.setTouchEmulationEnabled', { enabled: true });
     if (width === 1100) {
       await p.wait(() => {
         const bar = document.querySelector('.device-status');
@@ -164,6 +169,9 @@ async function runJournalLayoutCases(p) {
     failures.push(...issues.map(issue => width + 'px ' + issue));
     if (issues.length === 0) console.log('PASS shared content, masthead, headings, navigation and horizontal bounds on ' + views + ' views at ' + width + 'px');
   }
+  await p.go('/calendar');
+  await p.wait(() => Boolean(document.querySelector('button[aria-label="Next month"]')));
+  await checkUnframedViewport(p, 1024, true);
   assert.deepEqual(failures, [], 'Cross-page layout differences');
 }
 
