@@ -5,7 +5,7 @@ import { useParams, useSearchParams } from 'next/navigation';
 import DeleteLessonButton from '@/components/DeleteLessonButton';
 import { getLesson, getNotesByLesson, getCancellationsByLesson } from '@/lib/db';
 import type { Lesson, LessonNote, Cancellation } from '@/lib/types';
-import { effectiveLessonStatus, formatDisplayDate, formatDisplayTime } from '@/lib/clock';
+import { effectiveLessonStatus, formatDisplayDate, formatDisplayTime, toLocalDate } from '@/lib/clock';
 import { safeReturn, withReturn } from '@/lib/navigation';
 import { returnLabel } from '@/lib/navigation-label';
 import { useLessonClock } from '@/lib/useLessonClock';
@@ -115,7 +115,7 @@ function LessonDetail({ lessonId }: { lessonId: string }) {
           <h2 className="section-title">Cancellation</h2>
           {cancellations.map(c => (
             <div key={c.id} className="card">
-              <p className="meta">Cancelled on {new Date(c.cancelledAt).toLocaleDateString()}</p>
+              <p className="meta">Cancelled on {formatDisplayDate(toLocalDate(new Date(c.cancelledAt)))}</p>
               {c.reason && <p>Reason: {c.reason}</p>}
               {c.archiveNoteId && notes.some(n => n.id === c.archiveNoteId) && (
                 <Link href={withReturn(`/notes/${c.archiveNoteId}`, recordUrl)} className="btn-link">View cancellation note</Link>

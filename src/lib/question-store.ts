@@ -1,4 +1,5 @@
 import { getDB } from './db';
+import { journalWrite } from './journal-session';
 import { lessonStartMs, nowMs, toLocalDate } from './clock';
 import { noteDate } from './noteViews';
 import type { CoachQuestion, Lesson, LessonNote, NoteQuestionLink, QuestionStatus } from './types';
@@ -47,7 +48,7 @@ export async function saveCoachQuestion(input: QuestionDraft, at = nowMs()): Pro
   const wording = input.wording.trim();
   if (!wording) throw new Error('Enter a question for your coach.');
   const db = await getDB();
-  const tx = db.transaction(['coachQuestions', 'noteQuestionLinks', 'lessonNotes', 'lessons'], 'readwrite');
+  const tx = await journalWrite(db, ['coachQuestions', 'noteQuestionLinks', 'lessonNotes', 'lessons']);
   const questions = tx.objectStore('coachQuestions');
   const priorSave = await questions.get(input.id);
   if (priorSave) { await tx.done; return priorSave; }
@@ -150,7 +151,7 @@ export async function saveQuestionAnswer(id: string, text: string, destination?:
   const submittedAnswer = text.trim();
   if (!submittedAnswer && !destination) throw new Error('Enter the coach’s answer before saving.');
   const db = await getDB();
-  const tx = db.transaction(['coachQuestions', 'lessons', 'lessonNotes', 'noteQuestionLinks'], 'readwrite');
+  const tx = await journalWrite(db, ['coachQuestions', 'lessons', 'lessonNotes', 'noteQuestionLinks']);
   const questions = tx.objectStore('coachQuestions');
   const links = tx.objectStore('noteQuestionLinks');
   const notes = tx.objectStore('lessonNotes');
@@ -192,7 +193,7 @@ export async function saveQuestionAnswer(id: string, text: string, destination?:
 
 export async function changeQuestion(id: string, action: QuestionStatus | 'remove', at = nowMs()): Promise<QuestionUndo | null> {
   const db = await getDB();
-  const tx = db.transaction(['coachQuestions', 'noteQuestionLinks'], 'readwrite');
+  const tx = await journalWrite(db, ['coachQuestions', 'noteQuestionLinks']);
   const questions = tx.objectStore('coachQuestions');
   const q: SavedQuestion | undefined = await questions.get(id);
   if (!q || !q.listVisible || q.status === action) { await tx.done; return null; }
@@ -218,12 +219,13 @@ export async function changeQuestion(id: string, action: QuestionStatus | 'remov
 export async function undoQuestionChange(undo: QuestionUndo, at = nowMs()): Promise<boolean> {
   if (undo.field !== 'visibility' || undo.previous !== true || !undo.revision) return false;
   const db = await getDB();
-  const tx = db.transaction('coachQuestions', 'readwrite');
-  const q: SavedQuestion | undefined = await tx.store.get(undo.questionId);
+  const tx = await journalWrite(db, ['coachQuestions']);
+  const questions = tx.objectStore('coachQuestions');
+  const q: SavedQuestion | undefined = await questions.get(undo.questionId);
   if (!q || q.listVisible || q.visibilityRevision !== undo.revision) { await tx.done; return false; }
   q.listVisible = true;
   q.visibilityRevision = crypto.randomUUID();
-  await tx.store.put({ ...q, updatedAt: at });
+  await questions.put({ ...q, updatedAt: at });
   await tx.done;
   notifyQuestionChange();
   return true;
@@ -231,7 +233,7 @@ export async function undoQuestionChange(undo: QuestionUndo, at = nowMs()): Prom
 
 export async function assignPendingQuestion(questionId: string, lessonId: string, at = nowMs()) {
   const db = await getDB();
-  const tx = db.transaction(['coachQuestions', 'lessons'], 'readwrite');
+  const tx = await journalWrite(db, ['coachQuestions', 'lessons']);
   const questions = tx.objectStore('coachQuestions');
   const [q, lesson] = await Promise.all([questions.get(questionId), tx.objectStore('lessons').get(lessonId)]);
   if (!q || q.status !== 'open' || !q.listVisible || q.targetLessonId || !canTarget(lesson, at)) {

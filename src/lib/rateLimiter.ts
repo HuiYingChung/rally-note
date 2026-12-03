@@ -3,6 +3,7 @@ import { mkdirSync } from 'node:fs';
 import type { Server } from 'node:net';
 import path from 'node:path';
 import { redisCommand } from './quotaRedis';
+import { checkAiDeadline } from './ai-deadline';
 
 const MINUTE = 60_000;
 const DAY = 86_400_000;
@@ -168,6 +169,7 @@ async function enforce(reserve: boolean): Promise<void> {
     else if (config.profile === 'local') result = await localQuota(config, reserve);
     else result = await publicQuota(config, reserve);
   } catch {
+    checkAiDeadline();
     // An invalid setting, lost reply, unavailable database or corrupt state all fail closed.
     throw new QuotaError(503);
   }

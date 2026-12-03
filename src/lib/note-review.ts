@@ -16,5 +16,5 @@ export function reviewNote(request: Request, text: string, includeSuggestions: b
     return Promise.resolve(result);
   }
   getWatsonxConfig();
-  return cachedLiveCall(request, 'summarize', [text, includeSuggestions], () => summarizeWithWatsonx(text, undefined, includeSuggestions));
+  return cachedLiveCall(request, 'summarize-attributed-v2', [text, includeSuggestions], () => summarizeWithWatsonx(text, undefined, includeSuggestions));
 }

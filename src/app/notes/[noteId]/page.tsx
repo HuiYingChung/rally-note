@@ -4,10 +4,10 @@ import { useParams, useSearchParams } from 'next/navigation';
 import Link, { useAppRouter } from '@/components/AppNavigation';
 import PilotWordmark from '@/components/PilotWordmark';
 import DeleteNoteButton from '@/components/DeleteNoteButton';
-import { getNote, getLesson, updateNote, getCancellationsByLesson } from '@/lib/db';
-import { getSavedAnswerLinks } from '@/lib/question-store';
+import { getNote, getLesson, updateNote, getCancellationsByLesson, getLinksByNote, NoteEditConflict } from '@/lib/db';
+import { isExplicitNoteTie } from '@/lib/question-store';
 import type { LessonNote, Lesson, NoteQuestionLink, Cancellation } from '@/lib/types';
-import { nowMs, toLocalDate, formatDisplayDate, formatDisplayTime } from '@/lib/clock';
+import { toLocalDate, formatDisplayDate, formatDisplayTime } from '@/lib/clock';
 import { inferredNoteTopicIds, learningTopics } from '@/lib/knowledge';
 import { noteTextError } from '@/lib/noteViews';
 import { safeReturn, withReturn } from '@/lib/navigation';
@@ -24,8 +24,10 @@ function NoteContent({ noteId }: { noteId: string }) {
   const [lesson, setLesson] = useState<Lesson>();
   const [archive, setArchive] = useState<Cancellation>();
   const [answers, setAnswers] = useState<NoteQuestionLink[]>([]);
+  const [archivedQuestions, setArchivedQuestions] = useState<NoteQuestionLink[]>([]);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(false);
+  const [conflict, setConflict] = useState<LessonNote>();
   const [text, setText] = useState('');
   const [topics, setTopics] = useState('');
   const [reminders, setReminders] = useState('');
@@ -46,8 +48,11 @@ function NoteContent({ noteId }: { noteId: string }) {
     async function refreshQuestions() {
       const ticket = ++generation;
       try {
-        const rows = await getSavedAnswerLinks(noteId);
-        if (active && ticket === generation) setAnswers(rows);
+        const rows = await getLinksByNote(noteId);
+        if (active && ticket === generation) {
+          setAnswers(rows.filter(isExplicitNoteTie));
+          setArchivedQuestions(rows.filter(link => link.statusAtCancellation || !isExplicitNoteTie(link)));
+        }
       } catch { if (active) setError('Questions could not be loaded. Reload to try again.'); }
     }
     async function load() {
@@ -78,7 +83,7 @@ function NoteContent({ noteId }: { noteId: string }) {
   function edit(saved: LessonNote) {
     setText(saved.originalText || saved.acceptedTranscript || '');
     setTopics(saved.practiceTopics); setReminders(saved.coachReminders);
-    setEditing(true); setError('');
+    setConflict(undefined); setEditing(true); setError('');
   }
 
   async function saveEdits() {
@@ -87,16 +92,28 @@ function NoteContent({ noteId }: { noteId: string }) {
     if (invalid) { setError(invalid); return; }
     inFlight.current = true; setBusy(true); setError('');
     try {
-      const updated: LessonNote = { ...note, originalText: text, updatedAt: nowMs() };
+      const updated: LessonNote = { ...note, originalText: text };
+      delete updated.acceptedTranscript;
       if (note.kind === 'regular') {
         updated.practiceTopics = topics;
         updated.coachReminders = reminders;
         updated.topicIds = inferredNoteTopicIds(updated);
       }
-      await updateNote(updated);
-      setNote(updated); setEditing(false);
-    } catch {
-      setError('Could not save changes. Your edits are still here.');
+      const saved = await updateNote(updated, note.updatedAt);
+      if (!saved.lessonId) { setLesson(undefined); setArchive(undefined); }
+      setNote(saved); setConflict(undefined); setEditing(false);
+    } catch (cause) {
+      if (cause instanceof NoteEditConflict) {
+        const latest = cause.latest;
+        if (text === (note.originalText || note.acceptedTranscript || '')) setText(latest.originalText || latest.acceptedTranscript || '');
+        if (topics === note.practiceTopics) setTopics(latest.practiceTopics);
+        if (reminders === note.coachReminders) setReminders(latest.coachReminders);
+        setNote(latest);
+        setConflict(latest);
+        setError(cause.message + ' Review both versions before saving.');
+      } else {
+        setError(cause instanceof Error ? cause.message : 'Could not save changes. Your edits are still here.');
+      }
     } finally { inFlight.current = false; setBusy(false); }
   }
 
@@ -136,8 +153,14 @@ function NoteContent({ noteId }: { noteId: string }) {
           <textarea id="edit-reminders" value={reminders} onChange={e => setReminders(e.target.value)} rows={2} disabled={busy} /></div>
       </>}
       {error && <p role="alert" className="field-error">{error}</p>}
+      {conflict && <section className="card" aria-label="Latest saved version">
+        <h2 className="section-title">Latest saved version</h2>
+        <p className="whitespace-pre-wrap">{conflict.originalText || conflict.acceptedTranscript || 'No personal notes.'}</p>
+        {conflict.practiceTopics && <p className="whitespace-pre-wrap"><strong>Practice topics</strong><br />{conflict.practiceTopics}</p>}
+        {conflict.coachReminders && <p className="whitespace-pre-wrap"><strong>Coach reminders</strong><br />{conflict.coachReminders}</p>}
+      </section>}
       <div className={styles.actions}>
-        <button type="submit" className="btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save changes'}</button>
+        <button type="submit" className="btn-primary" disabled={busy}>{busy ? 'Saving…' : conflict ? 'Save reviewed edits' : 'Save changes'}</button>
         <button type="button" className="btn-secondary" disabled={busy} onClick={() => { setEditing(false); setError(''); }}>Cancel</button>
       </div>
     </form>
@@ -184,6 +207,13 @@ function NoteContent({ noteId }: { noteId: string }) {
       </div>}
     </section>}
 
+    {cancelled && !!archivedQuestions.length && <section className="pilot-section" aria-labelledby="archived-questions">
+      <h2 className="section-title" id="archived-questions">Archived questions</h2>
+      {archivedQuestions.map(link => <div className="card pilot-card" key={link.questionId}>
+        <h3>{link.wording}</h3>
+        {link.statusAtCancellation && <p>{link.statusAtCancellation === 'open' ? 'Open' : 'Resolved'} at cancellation</p>}
+      </div>)}
+    </section>}
     {!!answers.length && <section className="pilot-section" aria-labelledby="linked-questions">
       <h2 className="section-title" id="linked-questions">Linked questions</h2>
       {answers.map(link => <div className="card pilot-card" key={link.questionId}>

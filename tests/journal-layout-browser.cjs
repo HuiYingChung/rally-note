@@ -82,6 +82,11 @@ async function runJournalLayoutCases(p) {
     for (const [path, title, ready] of routes) {
       await p.go(path);
       await check(path, title, ready);
+      const pathTitle = path.startsWith('/calendar?') ? 'Calendar' :
+        path.startsWith('/questions/new') ? 'Add a Question' : title;
+      if (path !== '/layout-test-missing-page') {
+        await p.wait(expected => document.title === expected + ' | RallyNote', pathTitle);
+      }
     }
     await p.evaluate(() => { location.assign('/'); });
     await p.wait(() => location.pathname === '/calendar');

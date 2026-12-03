@@ -47,7 +47,9 @@ test('simultaneous cancellation captures assigned questions once and preserves t
     assert.equal(link.status, q.status);
     assert.equal(db.state.coachQuestions.get(q.id).listVisible, q.listVisible);
     assert.equal(db.state.coachQuestions.get(q.id).targetLessonId, undefined);
-    assert.deepEqual(db.state.noteQuestionLinks.get(String(['source', q.id])), { ...link, noteId: 'source' });
+    assert.equal(link.statusAtCancellation, q.status);
+    const { statusAtCancellation, ...snapshot } = link;
+    assert.deepEqual(db.state.noteQuestionLinks.get(String(['source', q.id])), { ...snapshot, noteId: 'source' });
   }
   assert.deepEqual(db.state.coachQuestions.get('other'), other);
   await api.deleteNote(event.archiveNoteId);
@@ -61,6 +63,44 @@ test('simultaneous cancellation captures assigned questions once and preserves t
   assert.equal(db.state.noteQuestionLinks.size, 0);
   assert.ok(db.state.lessonNotes.has('sibling'));
   await assert.rejects(api.updateNote(note('source', 'past')), /deleted/);
+});
+
+test('a rescheduled lesson requires a new confirmation, and the archive keeps its status at cancellation', async t => {
+  const q = question('planned', 'open', true, 'a');
+  const { db, api } = setup(t, [q]);
+  const changed = { ...lesson, date: '2026-11-25', updatedAt: 2 };
+  db.state.lessons.set(lesson.id, changed);
+  await assert.rejects(api.cancelLesson(lesson.id, '', at, lesson.updatedAt), error =>
+    error instanceof api.LessonCancellationConflict && error.latest.date === changed.date);
+  assert.equal(db.state.cancellations.size, 0);
+  assert.equal(db.state.coachQuestions.get(q.id).targetLessonId, lesson.id);
+  const event = await api.cancelLesson(lesson.id, '', at, changed.updatedAt);
+  assert.equal(event.sessionDate, changed.date);
+  await api.updateQuestionStatus(q.id, 'resolved');
+  const link = db.state.noteQuestionLinks.get(String([event.archiveNoteId, q.id]));
+  assert.equal(link.wording, q.wording);
+  assert.equal(link.statusAtCancellation, 'open');
+  assert.equal(link.status, 'resolved');
+  assert.deepEqual(await api.cancelLesson(lesson.id, '', at, changed.updatedAt), event);
+});
+
+test('stale note edits preserve the saved text and replacing a legacy transcript removes its old search terms', async t => {
+  const { db, api } = setup(t);
+  const original = { ...note('legacy', ''), originalText: '', acceptedTranscript: 'Amber shuttle' };
+  db.state.lessonNotes.set(original.id, original);
+  const { noteKeywordFilter, noteKeywordText } = require('../src/lib/note-keywords');
+  const matchesOld = noteKeywordFilter('amber');
+  assert.ok(matchesOld(noteKeywordText(original)));
+  const saved = await api.updateNote({ ...original, originalText: 'New backhand note' }, original.updatedAt);
+  assert.ok(saved.updatedAt > original.updatedAt);
+  assert.equal(saved.acceptedTranscript, undefined);
+  assert.equal(matchesOld(noteKeywordText(saved)), false);
+  await assert.rejects(api.updateNote({ ...original, coachReminders: 'Keep moving' }, original.updatedAt),
+    error => error instanceof api.NoteEditConflict && error.latest.originalText === 'New backhand note');
+  assert.deepEqual(db.state.lessonNotes.get(original.id), saved);
+  const reviewed = await api.updateNote({ ...saved, coachReminders: 'Keep moving' }, saved.updatedAt);
+  assert.equal(reviewed.originalText, 'New backhand note');
+  assert.ok(reviewed.updatedAt > saved.updatedAt);
 });
 
 test('a session with no questions still has cancellation history; started and missing sessions reject', async t => {

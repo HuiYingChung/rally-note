@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { changeQuestion, listQuestionsForNote, undoQuestionChange, type QuestionUndo } from '@/lib/question-store';
 import { formatDisplayDate, formatDisplayTime } from '@/lib/clock';
 import { safeReturn, withReturn } from '@/lib/navigation';
+import { journalSessionIsOpen } from '@/lib/journal-session';
 import QuestionAnswer from './QuestionAnswer';
 import styles from './questions.module.css';
 
@@ -12,6 +13,7 @@ type QuestionRow = Awaited<ReturnType<typeof listQuestionsForNote>>[number];
 const undoKey = 'rally-note:question-list:undo';
 
 function storeUndo(undo: QuestionUndo | null) {
+  if (!journalSessionIsOpen()) return;
   try {
     if (undo) sessionStorage.setItem(undoKey, JSON.stringify(undo));
     else sessionStorage.removeItem(undoKey);
@@ -32,6 +34,7 @@ function QuestionsContent({ scope }: { scope?: string }) {
   const [error, setError] = useState('');
   const [undo, setUndo] = useState<QuestionUndo | null>(null);
   const [busy, setBusy] = useState(false);
+  const [answerDrafts, setAnswerDrafts] = useState<Record<string, string>>({});
   const locked = useRef(false);
   const request = useRef(0);
   const keyboardSwitch = useRef<{ id: string; checked: boolean } | null>(null);
@@ -71,7 +74,7 @@ function QuestionsContent({ scope }: { scope?: string }) {
     const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('rally-note-questions') : null;
     if (channel) channel.onmessage = refresh;
     return () => {
-      ++request.current;
+      request.current = request.current + 1;
       window.removeEventListener('focus', refresh);
       window.removeEventListener('rally-note-questions', refresh);
       channel?.close();
@@ -130,7 +133,13 @@ function QuestionsContent({ scope }: { scope?: string }) {
                 <span className={styles.switchTrack} aria-hidden="true" />
                 <span id={'status-label-' + q.id}>{status === 'open' ? 'Open' : 'Resolved'}</span>
               </button>
-              <QuestionAnswer question={q} disabled={busy} />
+              <QuestionAnswer question={q} disabled={busy} draftAnswer={answerDrafts[q.id]}
+                onDraftChange={value => setAnswerDrafts(current => {
+                  const next = { ...current };
+                  if (value === undefined) delete next[q.id];
+                  else next[q.id] = value;
+                  return next;
+                })} />
             </div>
             <button type="button" className="btn-link" disabled={busy}
               onClick={() => void act(async () => {

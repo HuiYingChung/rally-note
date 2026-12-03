@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { seedIfNeeded } from '@/lib/seed';
 import { journalResetKey, syncJournalSession } from '@/lib/clear-all-data';
 import { getDB } from '@/lib/db';
+import { closeJournalSession, openJournalSession } from '@/lib/journal-session';
 
 export default function StorageGate({ children }: { children: ReactNode }) {
   const [attempt, setAttempt] = useState(0);
@@ -22,6 +23,7 @@ export default function StorageGate({ children }: { children: ReactNode }) {
         const db = await getDB();
         const reset = await db.get('appMeta', journalResetKey);
         if (active && reset?.revision && reset.revision !== loadedRevision) {
+          closeJournalSession();
           syncJournalSession(reset.revision);
           setStatus('cleared');
         }
@@ -29,12 +31,14 @@ export default function StorageGate({ children }: { children: ReactNode }) {
     };
     const onStorage = (event: StorageEvent) => { if (event.key === journalResetKey) void checkReset(); };
     window.addEventListener('storage', onStorage);
+    window.addEventListener('rallynote-journal-changed', checkReset);
     window.addEventListener('focus', checkReset);
     window.addEventListener('pageshow', checkReset);
     seedIfNeeded().then(
       revision => {
         if (!active) return;
         syncJournalSession(revision);
+        openJournalSession(revision);
         loadedRevision = revision;
         ready = true;
         setStatus('ready');
@@ -45,6 +49,7 @@ export default function StorageGate({ children }: { children: ReactNode }) {
       active = false;
       window.removeEventListener('rallynote-storage-blocked', onBlocked);
       window.removeEventListener('storage', onStorage);
+      window.removeEventListener('rallynote-journal-changed', checkReset);
       window.removeEventListener('focus', checkReset);
       window.removeEventListener('pageshow', checkReset);
     };

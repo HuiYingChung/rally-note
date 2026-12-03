@@ -10,9 +10,13 @@ import styles from './questions.module.css';
 type Destinations = Awaited<ReturnType<typeof getAnswerDestinations>>;
 type Mode = 'answer' | 'tie';
 
-export default function QuestionAnswer({ question, disabled }: { question: CoachQuestion; disabled: boolean }) {
+export default function QuestionAnswer({ question, disabled, draftAnswer, onDraftChange }: {
+  question: CoachQuestion;
+  disabled: boolean;
+  draftAnswer?: string;
+  onDraftChange: (value: string | undefined) => void;
+}) {
   const [mode, setMode] = useState<Mode>();
-  const [draftAnswer, setDraftAnswer] = useState<string>();
   const answer = draftAnswer ?? question.answer ?? '';
   const [targets, setTargets] = useState<Destinations>();
   const [day, setDay] = useState('');
@@ -79,7 +83,7 @@ export default function QuestionAnswer({ question, disabled }: { question: Coach
         setNotice(question.answer ? 'Question and answer saved to the lesson note.' : 'Question saved to the lesson note.');
       } else {
         await saveQuestionAnswer(question.id, answer);
-        setDraftAnswer(undefined);
+        onDraftChange(undefined);
         setNotice('Answer saved.');
       }
       close();
@@ -119,7 +123,7 @@ export default function QuestionAnswer({ question, disabled }: { question: Coach
       {mode === 'answer' && <div>
         <label htmlFor={uid + '-answer'}>Record the answer</label>
         <textarea id={uid + '-answer'} ref={answerField} required rows={3} value={answer} disabled={busy}
-          onChange={event => setDraftAnswer(event.target.value)} />
+          onChange={event => onDraftChange(event.target.value)} />
       </div>}
       {error && <p className="field-error" role="alert">{error}</p>}
       <div className="action-stack">
@@ -127,7 +131,7 @@ export default function QuestionAnswer({ question, disabled }: { question: Coach
           {saving ? 'Saving…' : mode === 'tie' ? 'Save to note' : 'Save'}
         </button>
         <button className="btn-secondary" type="button" disabled={busy} onClick={() => {
-          if (mode === 'answer') setDraftAnswer(undefined);
+          if (mode === 'answer') onDraftChange(undefined);
           close();
         }}>Cancel</button>
       </div>

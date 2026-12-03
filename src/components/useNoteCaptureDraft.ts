@@ -6,11 +6,13 @@ import { captureNoteId, captureOriginal, captureOrigin, newCaptureDraft, type Ca
 import { safeReturn, withReturn } from '@/lib/navigation';
 import { todayLocal } from '@/lib/clock';
 import { isCalendarDate } from '@/lib/noteViews';
+import { journalSessionIsOpen } from '@/lib/journal-session';
 import type { WorkingState } from '@/lib/types';
 
 type BackHandler = (target?: string) => void;
 
 function rememberDraft(draft: CaptureDraft) {
+  if (!journalSessionIsOpen()) return;
   try { sessionStorage.setItem(draft.id, JSON.stringify(draft)); } catch { /* IndexedDB is the fallback. */ }
 }
 

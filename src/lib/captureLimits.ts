@@ -1,1 +1,2 @@
 export const MAX_NOTE_CHARS = 20_000;
+export const MAX_REFLECTION_MESSAGE_CHARS = 2_000;

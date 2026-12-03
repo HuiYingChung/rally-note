@@ -3,6 +3,8 @@ import {
   type BeforeDispatch,
 } from './ibmCloud';
 import { reserveProviderAttempt } from './rateLimiter';
+import { classifyFeedback } from './reported-feedback';
+import { aiStepSignal, beginAiReservation, waitForAiResult } from './ai-deadline';
 
 export { IbmConfigError as WatsonxConfigError, IbmServiceError as WatsonxError };
 
@@ -21,12 +23,14 @@ interface WatsonxChatMessage { role: 'system' | 'user' | 'assistant'; content: s
 export async function watsonxChat(messages: WatsonxChatMessage[], systemPrompt?: string,
   beforeDispatch: BeforeDispatch = reserveProviderAttempt): Promise<string> {
   const { apiKey, baseUrl, modelId, projectId } = getWatsonxConfig();
-  const token = await getIbmIamToken(apiKey);
+  const iamWait = aiStepSignal(20_000); // one 5s quota check followed by the shared 15s token exchange
+  const token = await waitForAiResult(getIbmIamToken(apiKey), iamWait);
   const body = JSON.stringify({
     model_id: modelId, project_id: projectId,
     messages: systemPrompt ? [{ role: 'system', content: systemPrompt }, ...messages] : messages,
     max_completion_tokens: 1024, temperature: 0.1,
   });
+  beginAiReservation();
   await beforeDispatch();
   const data = await postIbmJson('IBM watsonx', baseUrl + '/ml/v1/text/chat?version=2024-05-31',
     { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', Accept: 'application/json' }, body, 30_000);
@@ -68,7 +72,8 @@ export async function summarizeWithWatsonx(text: string, beforeDispatch?: Before
       ![...practiceTopics, ...coachReminders].every(item => source.includes(compareText(item)))) {
     throw new IbmServiceError('IBM watsonx returned an invalid or unsupported summary.');
   }
-  const summary = { practiceTopics: practiceTopics.map(s => s.trim()), coachReminders: coachReminders.map(s => s.trim()) };
+  const attribution = classifyFeedback(text, coachReminders);
+  const summary = { practiceTopics: [...new Set([...practiceTopics.map(s => s.trim()), ...attribution.observations])], coachReminders: attribution.feedback };
   if (!includeSuggestions) return summary;
   if (!isTextList(aiSuggestions) || aiSuggestions.length > 3 || aiSuggestions.some(s => s.length > 500)) {
     throw new IbmServiceError('IBM watsonx returned invalid practice suggestions.');

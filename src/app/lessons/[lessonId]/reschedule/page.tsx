@@ -5,8 +5,8 @@ import Link, { useAppRouter } from '@/components/AppNavigation';
 import LessonEntryFields from '@/components/LessonEntryFields';
 import { getLesson } from '@/lib/db';
 import type { Lesson } from '@/lib/types';
-import { effectiveLessonStatus, lessonStartMs, formatDisplayDate, formatDisplayTime } from '@/lib/clock';
-import { rescheduleLesson } from '@/lib/lesson-updates';
+import { effectiveLessonStatus, formatDisplayDate, formatDisplayTime, now, toLocalDate } from '@/lib/clock';
+import { rescheduleLesson, rescheduleTimeError } from '@/lib/lesson-updates';
 import { safeReturn } from '@/lib/navigation';
 import { useLessonClock } from '@/lib/useLessonClock';
 
@@ -24,6 +24,11 @@ function RescheduleForm({ lessonId }: { lessonId: string }) {
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
+
+  useEffect(() => {
+    const first = Object.keys(errors)[0];
+    if (first && first !== 'form') document.getElementById(first)?.focus();
+  }, [errors]);
 
   useEffect(() => {
     let active = true;
@@ -50,7 +55,11 @@ function RescheduleForm({ lessonId }: { lessonId: string }) {
     const errs: Record<string, string> = {};
     if (!date.trim()) errs.date = 'Date is required.';
     if (!time.trim()) errs.time = 'Time is required.';
-    if (date && time && !Number.isFinite(lessonStartMs({date, time, timezone: lesson.timezone}))) errs.time = 'Choose a valid local lesson time.';
+    if (date && time) {
+      const current = now();
+      const issue = rescheduleTimeError({ date, time, timezone: lesson.timezone }, current);
+      if (issue) errs[date < toLocalDate(current, lesson.timezone) ? 'date' : 'time'] = issue;
+    }
     if (!coach.trim()) errs.coach = 'Coach is required.';
     if (!location.trim()) errs.location = 'Location is required.';
     if (Object.keys(errs).length > 0) { setErrors(errs); return; }
@@ -80,7 +89,7 @@ function RescheduleForm({ lessonId }: { lessonId: string }) {
   </div>;
 
   function field(id: string) {
-    return errors[id] ? <p className="field-error" role="alert">{errors[id]}</p> : null;
+    return errors[id] ? <p id={id + '-error'} className="field-error" role="alert">{errors[id]}</p> : null;
   }
 
   return (
@@ -91,11 +100,12 @@ function RescheduleForm({ lessonId }: { lessonId: string }) {
       <form onSubmit={handleSubmit} noValidate>
         <div className="form-group">
           <label htmlFor="date">Date</label>
-          <input id="date" type="date" value={date} onChange={e => setDate(e.target.value)} />
+          <input id="date" type="date" value={date} onChange={e => setDate(e.target.value)} aria-required="true"
+            aria-invalid={errors.date ? true : undefined} aria-describedby={errors.date ? 'date-error' : undefined} />
           {field('date')}
         </div>
         <LessonEntryFields time={time} onTimeChange={setTime} coach={coach} location={location} onCoachChange={setCoach}
-          onLocationChange={setLocation} errors={errors} />
+          onLocationChange={setLocation} timezone={lesson.timezone} errors={errors} />
         <div className="form-group">
           <label htmlFor="planNotes">Plan notes (optional)</label>
           <textarea id="planNotes" value={planNotes} onChange={e => setPlanNotes(e.target.value)} rows={3} />

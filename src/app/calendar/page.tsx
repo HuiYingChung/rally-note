@@ -115,7 +115,7 @@ function CalendarContent() {
           const completed = day?.completed ?? 0;
           const scheduled = (day?.lessons.length ?? 0) - completed;
           const noteCount = day?.notes.length ?? 0;
-          const label = [date, completed && `${completed} completed ${completed === 1 ? 'lesson' : 'lessons'}`,
+          const label = [Number(date.slice(8)), formatDisplayDate(date), completed && `${completed} completed ${completed === 1 ? 'lesson' : 'lessons'}`,
             scheduled && `${scheduled} scheduled ${scheduled === 1 ? 'lesson' : 'lessons'}`,
             noteCount && `${noteCount} ${noteCount === 1 ? 'note' : 'notes'}`].filter(Boolean).join(', ');
           const fill = completed > 0 ? styles.completed : '';

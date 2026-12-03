@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { formatDisplayTime } from '@/lib/clock';
+import { formatDisplayTime, TIMEZONE } from '@/lib/clock';
 import { getLessonFavorites, type LessonFavorites } from '@/lib/lesson-favorites';
 import { DropdownChevron } from './WrappingSelect';
 import styles from './LessonEntryFields.module.css';
@@ -92,7 +92,7 @@ function FavoriteField({ id, name, value, favorites, disabled, onChange, error }
 }
 
 export default function LessonEntryFields({ time, coach, location, onTimeChange, onCoachChange, onLocationChange,
-  idPrefix = '', disabled, errors }: {
+  idPrefix = '', timezone = TIMEZONE, disabled, errors }: {
   time: string;
   onTimeChange: (value: string) => void;
   coach: string;
@@ -100,6 +100,7 @@ export default function LessonEntryFields({ time, coach, location, onTimeChange,
   onCoachChange: (value: string) => void;
   onLocationChange: (value: string) => void;
   idPrefix?: string;
+  timezone?: string;
   disabled?: boolean;
   errors?: Partial<Record<FieldName | 'time', string>>;
 }) {
@@ -118,7 +119,7 @@ export default function LessonEntryFields({ time, coach, location, onTimeChange,
   return <>
     <div className="form-group">
       <div className={styles.timeLabel}>
-        <label htmlFor={timeId}>Time</label>
+        <label htmlFor={timeId}>Time ({timezone})</label>
         {favorites.times.length > 0 && <button type="button" className="btn-link" ref={timesButton}
           disabled={disabled} aria-expanded={showTimes} aria-controls={timeId + '-favorites'}
           onClick={() => setShowTimes(open => !open)}>Use saved times</button>}

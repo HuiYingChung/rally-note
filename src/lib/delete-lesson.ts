@@ -1,4 +1,5 @@
 import { getDB } from './db';
+import { journalWrite } from './journal-session';
 import { isExplicitNoteTie } from './question-store';
 import type { Lesson, WorkingState } from './types';
 
@@ -25,7 +26,7 @@ function detachDraft(draft: WorkingState, lesson: Lesson, removedNotes: Set<stri
 export async function deleteLesson(lessonId: string): Promise<void> {
   if (!lessonId) throw new Error('Choose a lesson to delete.');
   const db = await getDB();
-  const tx = db.transaction(['lessons', 'lessonNotes', 'cancellations', 'coachQuestions', 'noteQuestionLinks', 'workingState'], 'readwrite');
+  const tx = await journalWrite(db, ['lessons', 'lessonNotes', 'cancellations', 'coachQuestions', 'noteQuestionLinks', 'workingState']);
   const lessons = tx.objectStore('lessons');
   const notes = tx.objectStore('lessonNotes');
   const events = tx.objectStore('cancellations');

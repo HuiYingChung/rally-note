@@ -1,4 +1,7 @@
 import Link from '@/components/AppNavigation';
+import { pageMetadata } from '@/components/RouteLayout';
+
+export const metadata = pageMetadata('Page Not Found');
 
 export default function NotFound() {
   return (

@@ -1,3 +1,5 @@
+import { aiStepSignal } from './ai-deadline';
+
 /** A single Redis REST command. Production and previews must share this database. */
 export async function redisCommand(command: Array<string | number>): Promise<unknown> {
   const endpoint = process.env.RATE_REDIS_REST_URL;
@@ -14,7 +16,7 @@ export async function redisCommand(command: Array<string | number>): Promise<unk
     body: JSON.stringify(command),
     redirect: 'error',
     cache: 'no-store',
-    signal: AbortSignal.timeout(5000),
+    signal: aiStepSignal(5000),
   });
   if (!response.ok) throw new Error('Shared store is unavailable.');
   const body: unknown = await response.json();

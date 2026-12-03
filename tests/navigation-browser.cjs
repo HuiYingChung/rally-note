@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const { setTimeout: delay } = require('node:timers/promises');
+const { checkJournalInteractions } = require('./journal-interactions-browser.cjs');
 
 // Sample at paint boundaries. DOM mutations that are replaced before the next
 // frame do not constitute a visible flash.
@@ -164,6 +165,7 @@ async function runNavigationCases(p) {
   await check(click('Back to Learning Topic'), 'Learning Topic', { data: 'Short serve' });
   console.log('PASS ' + count + ' sampled navigations across calendar, settings, lessons, notes, topics and questions; ' +
     loadingStates + ' intermediate loading-only states and zero blank states');
+  await checkJournalInteractions(p);
 }
 
 module.exports = { runNavigationCases };

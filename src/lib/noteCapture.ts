@@ -1,5 +1,6 @@
 import { effectiveLessonStatus, isPast, todayLocal } from './clock';
 import { isCalendarDate } from './noteViews';
+import { isReportedFeedback, reportSentences } from './reported-feedback';
 import type { Lesson, WorkingState } from './types';
 
 export const LESSON_SELECTION_MESSAGE = 'The selected lesson is unavailable. Choose another lesson or uncheck “Tie to a lesson”.';
@@ -63,7 +64,6 @@ export function readSummary(data: unknown) {
 }
 
 export function extractReportedContent(text: string) {
-  const sentences = text.trim().split(/\n+|(?<=[.!?。！？])\s*/u).map(s => s.trim()).filter(Boolean);
-  const isReminder = (s: string) => /\b(?:my |the )?coach(?:es)?\s+(?:said|says|asked|told|reminded|suggested)|^coach reminders?\s*:|教練(?:說|提醒|建議|要求)|教练(?:说|提醒|建议|要求)/i.test(s);
-  return { practiceTopics: sentences.filter(s => !isReminder(s)), coachReminders: sentences.filter(isReminder) };
+  const sentences = reportSentences(text);
+  return { practiceTopics: sentences.filter(s => !isReportedFeedback(s)), coachReminders: sentences.filter(isReportedFeedback) };
 }

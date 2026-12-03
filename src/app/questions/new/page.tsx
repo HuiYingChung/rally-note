@@ -7,6 +7,7 @@ import { formatDisplayDate, formatDisplayTime } from '@/lib/clock';
 import { safeReturn } from '@/lib/navigation';
 import { requestPageAi } from '@/lib/page-ai-request';
 import { saveCoachQuestion } from '@/lib/question-store';
+import { journalSessionIsOpen } from '@/lib/journal-session';
 import { reviewedTeachingCards } from '@/lib/knowledge';
 import type { Lesson, LessonNote } from '@/lib/types';
 import styles from '../questions.module.css';
@@ -32,6 +33,7 @@ function loadDraft(key: string, formerPrefill?: string): Draft | undefined {
   } catch { /* Start a fresh draft when this tab has no readable saved draft. */ }
 }
 function remember(key: string, draft?: Draft) {
+  if (!journalSessionIsOpen()) return false;
   try {
     if (draft) sessionStorage.setItem(key, JSON.stringify(draft));
     else sessionStorage.removeItem(key);
@@ -72,13 +74,13 @@ function QuestionForm({ sourceId, from, fromConcept, checkingView, formUrl, card
   const [draft, setDraft] = useState<Draft | null>(null);
   const [suggestion, setSuggestion] = useState('');
   const [suggestionError, setSuggestionError] = useState('');
-  const [suggestionRetry, setSuggestionRetry] = useState(0);
-  const retryRequested = useRef(false);
+  const [generating, setGenerating] = useState(false);
+  const suggestionRequest = useRef<AbortController | null>(null);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
   const card = reviewedTeachingCards.find(candidate => candidate.id === cardId);
   const contextual = !!sourceId;
-  const example = card?.learnerQuestion || (contextual ? suggestion : personalSuggestion);
+  const example = card?.learnerQuestion || suggestion || personalSuggestion;
   const origin = draftOrigin(from, !!card);
   const legacyKey = 'rally-note:question-draft:' + JSON.stringify([sourceId, origin]);
   const key = card ? 'rally-note:question-draft:' + JSON.stringify([sourceId, origin, card.id]) : legacyKey;
@@ -100,7 +102,7 @@ function QuestionForm({ sourceId, from, fromConcept, checkingView, formUrl, card
       }
     }
     void load();
-    return () => { active.current = false; abort.abort(); };
+    return () => { active.current = false; abort.abort(); suggestionRequest.current?.abort(); };
   }, [sourceId, key, legacyKey, card, attempt]);
 
   // Old bookmarks can still show a source result saved with this draft.
@@ -109,22 +111,24 @@ function QuestionForm({ sourceId, from, fromConcept, checkingView, formUrl, card
   }, [checkingView, contextual, draft, formUrl, router]);
 
   const source = context?.source;
-  const needsSuggestion = !!draft && !draft.wording && !card && !checkingView && !suggestion;
-  useEffect(() => {
-    if (!source || !needsSuggestion) return;
+  const sourceText = source?.originalText?.trim() || source?.acceptedTranscript?.trim() || '';
+  const canSuggest = !!sourceText && !card && !checkingView && !suggestion && !draft?.wording;
+  async function generateSuggestion() {
+    if (!canSuggest || suggestionRequest.current) return;
     const controller = new AbortController();
-    setSuggestionError('');
-    const retry = retryRequested.current;
-    retryRequested.current = false;
-    void requestPageAi<{ suggestion: string }>('/api/questions/suggest', {
-      text: source.originalText || source.acceptedTranscript || '', topicIds: source.topicIds,
-    }, controller.signal, retry).then(result => {
+    suggestionRequest.current = controller;
+    setSuggestionError(''); setGenerating(true);
+    try {
+      const result = await requestPageAi<{ suggestion: string }>('/api/questions/suggest',
+        { text: sourceText, topicIds: source?.topicIds }, controller.signal, true);
       if (!controller.signal.aborted) setSuggestion(result.suggestion);
-    }).catch(cause => {
+    } catch (cause) {
       if (!controller.signal.aborted) setSuggestionError(cause instanceof Error ? cause.message : 'Could not suggest a question.');
-    });
-    return () => controller.abort();
-  }, [source, suggestionRetry, needsSuggestion]);
+    } finally {
+      suggestionRequest.current = null;
+      if (!controller.signal.aborted) setGenerating(false);
+    }
+  }
 
   function update(next: Draft) {
     remember(key, next); setDraft(next); setError('');
@@ -190,10 +194,13 @@ function QuestionForm({ sourceId, from, fromConcept, checkingView, formUrl, card
           value={draft.wording} disabled={saving} placeholder={example ? 'e.g. ' + example : undefined}
           onChange={e => update({ ...draft, wording: e.target.value, wordingChosen: true, checked: undefined })} />
       </div>
-      {needsSuggestion && suggestionError && <div role="status">
-        <p className="error-text">Question suggestion unavailable. {suggestionError} You can still write and save your question.</p>
-        <button type="button" className="btn-link" disabled={saving} onClick={() => { retryRequested.current = true; setSuggestionRetry(n => n + 1); }}>Retry suggestion</button>
+      {canSuggest && <div>
+        <p id="question-ai-disclosure">Generating an example sends this note’s text and topics to RallyNote. When live AI is enabled, IBM watsonx processes them.</p>
+        <button type="button" className="btn-link" disabled={saving || generating} aria-describedby="question-ai-disclosure" onClick={generateSuggestion}>
+          {generating ? 'Generating…' : suggestionError ? 'Retry AI example' : 'Generate AI example'}</button>
+        {suggestionError && <p role="alert" className="error-text">Question suggestion unavailable. {suggestionError} You can still write and save your question.</p>}
       </div>}
+      {suggestion && !draft.wording && <p role="status">The AI example is ready in the question field.<span className="sr-only"> {suggestion}</span></p>}
       {error && <p className="field-error" role="alert">{error}</p>}
       <div className="action-stack">
         <button type="submit" className="btn-primary" disabled={saving}>{saving ? 'Saving…' : 'Save question'}</button>

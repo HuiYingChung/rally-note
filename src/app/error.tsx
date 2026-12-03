@@ -24,6 +24,7 @@ export default function Error({
       <button type="button" className="btn-primary" onClick={() => retryFailedPage(error, reset)}>
         Try again
       </button>
+      {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- Recover with a fresh document even when the client router has failed. */}
       <a href="/" className="btn-secondary">
         Go to home
       </a>

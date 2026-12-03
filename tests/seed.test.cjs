@@ -5,6 +5,7 @@ const dbApi = require('../src/lib/db');
 const { reviewedTeachingCards } = require('../src/lib/knowledge');
 const { seedIfNeeded, canRestoreSampleData, restoreSampleData } = require('../src/lib/seed');
 const { clearAllData, journalResetKey } = require('../src/lib/clear-all-data');
+const { openJournalSession } = require('../src/lib/journal-session');
 
 const marker = 'phase1-seed-v2';
 const legacyMarker = 'rally-note-seeded-v1';
@@ -17,6 +18,7 @@ function setup(t, initial = {}, legacyFlag = false) {
     cancellations: [], teachingCards: [], workingState: [], ...initial,
   });
   t.mock.method(dbApi, 'getDB', async () => db);
+  openJournalSession(db.state.appMeta.get(journalResetKey)?.revision);
   const prior = Object.getOwnPropertyDescriptor(globalThis, 'window');
   Object.defineProperty(globalThis, 'window', {
     configurable: true,
@@ -192,6 +194,7 @@ test('only an explicit restore after clearing brings back the built-in examples'
   await clearAllData();
   assert.equal(await canRestoreSampleData(), true);
   const revision = await seedIfNeeded();
+  openJournalSession(revision);
   assert.ok(revision);
   assert.equal(state.lessons.size, 0);
   assert.equal(state.lessonNotes.size, 0);
@@ -216,6 +219,7 @@ test('only an explicit restore after clearing brings back the built-in examples'
   assert.equal(await restoreSampleData(), false);
   await clearAllData();
   assert.equal(await canRestoreSampleData(), true);
+  openJournalSession(await seedIfNeeded());
   assert.equal(await restoreSampleData(), true);
   assert.equal(state.lessonNotes.size, 3);
   assert.equal(await canRestoreSampleData(), false);

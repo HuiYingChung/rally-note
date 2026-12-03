@@ -1,5 +1,6 @@
 import { getDB } from './db';
 import { journalResetKey } from './clear-all-data';
+import { checkJournalRevision } from './journal-session';
 import { TIMEZONE, toLocalDate } from './clock';
 import { inferredNoteTopicIds, reviewedTeachingCards } from './knowledge';
 import type { Lesson, LessonNote, CoachQuestion, NoteQuestionLink } from './types';
@@ -226,6 +227,7 @@ export async function restoreSampleData(): Promise<boolean> {
   const tx = startSeedTransaction(await getDB());
   try {
     const meta = tx.objectStore('appMeta');
+    await checkJournalRevision(meta);
     const revision = await availableRestoreRevision(meta);
     if (!revision) {
       await tx.done;
