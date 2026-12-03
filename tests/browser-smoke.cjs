@@ -12,6 +12,7 @@ const { setTimeout: delay } = require('node:timers/promises');
 const { runJournalSearchCases } = require('./journal-search-browser.cjs');
 const { runJournalLayoutCases } = require('./journal-layout-browser.cjs');
 const { runNavigationCases } = require('./navigation-browser.cjs');
+const { runJournalIntegrityCases } = require('./audit-integrity-browser.cjs');
 
 async function chromePath() {
   const candidates = [process.env.CHROME_PATH, process.env.PROGRAMFILES && path.join(process.env.PROGRAMFILES, 'Google/Chrome/Application/chrome.exe'),
@@ -338,16 +339,22 @@ async function scenarios(p) {
 
   const today = await p.wait(() => {
     const chicagoDate = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Chicago' });
-    const selected = document.querySelector('a[aria-current="date"]')?.getAttribute('aria-label');
-    return selected?.split(',')[0] === chicagoDate && chicagoDate;
+    const selected = document.querySelector('a[aria-current="date"]');
+    return selected && new URL(selected.href).searchParams.get('date') === chicagoDate &&
+      selected.getAttribute('aria-label')?.startsWith(Number(chicagoDate.slice(-2)) + ',') && chicagoDate;
   });
   assert.deepEqual(await p.evaluate(() => [...document.querySelectorAll('nav[aria-label="Main navigation"] a')].map(a => a.innerText.trim())),
     ['Calendar', 'Lessons', 'Notes', 'My Questions']);
   assert.deepEqual(await p.evaluate(() => [...document.querySelectorAll('main .action-stack a')].map(a => a.textContent)), ['Add a Lesson', 'Create a Note']);
+  const beforeBrief = p.apiRequests.length;
   await p.go('/lessons/lesson-nov20-2026/brief');
   await p.shows('From past lesson notes');
   await p.wait(() => !!document.querySelector('section[aria-labelledby="past-lesson-notes"] a[href^="/notes/"]'));
   await p.shows(seeded);
+  assert.deepEqual(p.apiRequests.slice(beforeBrief), [], 'opening the brief keeps past notes on device');
+  await p.click('Generate AI practice focus');
+  await p.shows('Move beside my partner after a lift.');
+  assert.deepEqual(p.apiRequests.slice(beforeBrief), ['/api/lessons/brief']);
   console.log('PASS masthead, tab order, Chicago calendar and a bookmarked brief with source notes');
 
   const topic = '/topics/topic-doublesdefence';
@@ -556,6 +563,13 @@ async function scenarios(p) {
   }, personalExample);
   await p.go(questionNote);
   await checkLinkedNoteLayout(p, personalExample);
+  const linkedOnlyId = new URL(questionNote, 'http://localhost').pathname.split('/').at(-1);
+  const beforeLinkedOnly = p.apiRequests.length;
+  await p.go('/questions/new?sourceNoteId=' + encodeURIComponent(linkedOnlyId));
+  await readQuestionExample(p);
+  assert.equal(await p.evaluate(() => !!document.querySelector('#question-ai-disclosure')), false);
+  assert.deepEqual(p.apiRequests.slice(beforeLinkedOnly), [], 'a linked-question-only note opens with a local example');
+  await p.go(questionNote);
   await p.click('Find related concepts');
   await p.wait(() => /split step/i.test(document.querySelector('section.card h2')?.textContent || ''));
   await p.click('Back to Lesson Note');
@@ -636,7 +650,8 @@ async function dateNotesAndAnswers(p) {
   await p.shows(observation);
   await p.shows('No lessons for this date');
   await p.click('Back to Calendar');
-  await p.wait(iso => !!document.querySelector('a[aria-label="' + iso + ', 1 note"]'), date);
+  await p.wait(iso => [...document.querySelectorAll('a[aria-label]')].some(link =>
+    new URL(link.href).searchParams.get('date') === iso && link.getAttribute('aria-label').endsWith(', 1 note')), date);
   await clickDate();
   await p.click('Create a Note');
   const linkedText = 'We practiced recovering to the center after a lift.';
@@ -987,6 +1002,10 @@ async function teachingCardsFromMixedLanguageNotes(p) {
   await checkQuestionFocus(p);
   await p.press('Tab', 9);
   await readQuestionExample(p);
+  assert.equal(suggestionCalls(), beforeRestore, 'opening and editing a contextual question uses local examples');
+  await p.click('Generate AI example');
+  await p.shows('The AI example is ready');
+  assert.equal(suggestionCalls(), beforeRestore + 1);
   await p.click('Cancel');
   await p.shows('Doubles defence. I kept drifting behind my partner');
   assert.ok(!p.apiRequests.includes('/api/knowledge/check'));
@@ -1038,7 +1057,8 @@ async function chatTutor(p) {
     return p.evaluate(() => document.querySelector('#capture-text').value);
   }
   const transcript = () => p.evaluate(() => [...document.querySelectorAll('[role="log"] .learner-bubble, [role="log"] .tutor-bubble')]
-    .map(el => ({ role: el.classList.contains('learner-bubble') ? 'learner' : 'tutor', text: el.textContent })));
+    .filter(el => el.querySelector('.chat-message-text'))
+    .map(el => ({ role: el.querySelector('strong').textContent === 'You' ? 'learner' : 'tutor', text: el.querySelector('.chat-message-text').textContent })));
   const setMotion = value => p.call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value }] });
 
   await p.call('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
@@ -1051,6 +1071,41 @@ async function chatTutor(p) {
   await p.wait(() => location.pathname.startsWith('/notes/') && location.pathname !== '/notes/new');
   assert.deepEqual(p.apiRequests.slice(requestStart), []);
   console.log('PASS direct type-and-save makes zero AI calls');
+
+  await openEditor();
+  await p.field('#capture-text', 'a'.repeat(2001));
+  await openChat();
+  await p.click('Use this as my opening share');
+  await p.shows('Shorten this message by 1 character');
+  assert.equal(await p.evaluate(() => document.querySelector('#tutor-composer').value.length), 2001);
+  await p.evaluate(() => document.querySelector('#tutor-composer').focus());
+  await p.press('Enter', 13);
+  assert.deepEqual(p.apiRequests.slice(requestStart), [], 'oversize text stays editable without an AI request');
+  await p.field(composer, 'a'.repeat(2000));
+  await replyAfter(() => p.click('Send'), 1);
+  assert.deepEqual(await p.evaluate(() => [...document.querySelectorAll('[role="log"] strong')].map(el => el.textContent)),
+    ['AI tutor', 'You', 'AI tutor']);
+  await p.click('Cancel chat');
+  const oldComposer = 'I also wanted to ask about timing.';
+  await p.evaluate((greeting, text) => {
+    const key = new URL(location.href).searchParams.get('draft');
+    const saved = JSON.parse(sessionStorage.getItem(key));
+    saved.chatHistory = [{ role: 'tutor', content: greeting }, { role: 'learner', content: 'b'.repeat(2001) }];
+    saved.chatRoundCount = 0;
+    saved.chatComposer = text;
+    sessionStorage.setItem(key, JSON.stringify(saved));
+    document.documentElement.dataset.hydratingOldTurn = 'yes';
+  }, greeting, oldComposer);
+  await p.call('Page.reload');
+  await p.wait(() => document.documentElement && !document.documentElement.dataset.hydratingOldTurn && !!document.querySelector('#capture-text'));
+  await openChat('Resume chat');
+  await p.shows('Edit a saved message');
+  assert.equal(await p.evaluate(() => document.querySelector('#tutor-repair').value), 'b'.repeat(2001));
+  await p.field('#tutor-repair', 'I was late to the net.');
+  await p.click('Save edited message');
+  await replyAfter(() => p.click('Get tutor reply'), 1);
+  assert.equal(await p.evaluate(() => document.querySelector('#tutor-composer').value), oldComposer);
+  await p.click('Cancel chat');
 
   await openEditor();
   const observation = 'My backhand return landed short.';
@@ -1486,12 +1541,24 @@ async function main() {
       '--no-first-run', '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1', '--user-data-dir=' + profile, 'about:blank'],
       { windowsHide: true, stdio: 'ignore' });
     const port = await until(async () => (await fs.readFile(path.join(profile, 'DevToolsActivePort'), 'utf8')).split(/\r?\n/)[0], 'Chrome debugging port');
-    const tab = await fetch('http://127.0.0.1:' + port + '/json/new?about:blank', { method: 'PUT' }).then(r => r.json());
-    page = await pageDriver(tab.webSocketDebuggerUrl, base.origin);
+    async function openPage() {
+      const tab = await fetch('http://127.0.0.1:' + port + '/json/new?about:blank', { method: 'PUT' }).then(r => r.json());
+      return pageDriver(tab.webSocketDebuggerUrl, base.origin);
+    }
+    page = await openPage();
+    async function checkTwoTabs() {
+      const second = await openPage();
+      try {
+        await runJournalIntegrityCases(page, second);
+        assert.deepEqual(second.errors, []);
+        assert.deepEqual(second.blocked, []);
+      } finally { second.close(); }
+    }
     try {
       if (process.argv.includes('--search')) await runJournalSearchCases(page);
       else if (process.argv.includes('--layout')) await runJournalLayoutCases(page);
       else if (process.argv.includes('--navigation')) await runNavigationCases(page);
+      else if (process.argv.includes('--integrity')) await checkTwoTabs();
       else if (process.argv.includes('--quota')) await manualSaveAtLimit(page);
       else {
         await scenarios(page);
@@ -1500,6 +1567,7 @@ async function main() {
         await chatTutor(page);
         await deleteAndClear(page, linkedFixture);
         await runJournalSearchCases(page);
+        await checkTwoTabs();
       }
     }
     catch (error) {

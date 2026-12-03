@@ -2,9 +2,13 @@ import { ApiInputError, serviceUnavailable } from './api-input';
 import { quotaErrorResponse } from './rateLimiter';
 import { ResultCacheUnavailable } from './resultCache';
 import { IbmConfigError, IbmServiceError } from './ibmCloud';
+import { AiDeadlineError } from './ai-deadline';
 
 /** Server-side response mapping. Keep IBM and storage clients out of client imports. */
 export function apiError(error: unknown): Response {
+  if (error instanceof AiDeadlineError) {
+    return Response.json({ error: { code: 'AI_TIMEOUT', message: error.message, retryable: true } }, { status: 504 });
+  }
   if (error instanceof ApiInputError) {
     return Response.json({
       error: { code: error.status === 413 ? 'TOO_LARGE' : 'INVALID_INPUT', message: error.message, retryable: false },

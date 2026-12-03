@@ -9,6 +9,7 @@ import { getAllLessons, getLesson } from '@/lib/db';
 import { formatDisplayTime, todayLocal } from '@/lib/clock';
 import { withReturn } from '@/lib/navigation';
 import { MAX_NOTE_CHARS } from '@/lib/captureLimits';
+import { AI_CLIENT_WAIT_MS, aiRequestHeaders } from '@/lib/ai-timing';
 import { canCapture, captureErrors, captureOriginal, LESSON_SELECTION_MESSAGE, readSummary, type CaptureDraft } from '@/lib/noteCapture';
 import { CaptureDraftChanged, CaptureLessonChanged, commitCapturedNote } from '@/lib/captureStorage';
 import type { ChatMessage, Lesson } from '@/lib/types';
@@ -138,13 +139,14 @@ export default function NewNotePage() {
     summaryRequest.current = controller;
     setSummaryError('');
     setSummaryPending(true);
-    const timeout = window.setTimeout(() => controller.abort(), 30000);
+    const startedAt = Date.now();
+    const timeout = window.setTimeout(() => controller.abort(), AI_CLIENT_WAIT_MS);
     try {
       const lesson = current.chosenLessonId ? await getLesson(current.chosenLessonId) : undefined;
       if (summaryRequest.current !== controller) return;
       if (current.chosenLessonId && !canCapture(lesson)) { setErrors([LESSON_SELECTION_MESSAGE]); setReload(n => n + 1); return; }
       const response = await fetch('/api/notes/summarize', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
+        method: 'POST', headers: aiRequestHeaders(startedAt), signal: controller.signal,
         body: JSON.stringify({ text, review: true })
       });
       if (!response.ok) {
@@ -236,7 +238,7 @@ export default function NewNotePage() {
       <button type="button" className="pilot-cancel" onClick={handleChatCancel} disabled={saving}>Back to note</button>
     </header>
     <h1 className="page-title">Chat with your AI tutor</h1>
-    <p className={styles.meta}>Conversation · Review a draft before saving it to Notes.</p>
+    <p className={styles.meta}>Send shares this conversation with RallyNote. Review draft also shares your existing note. Live AI uses IBM watsonx.</p>
     <TutorChat
       existingText={draft.originalText}
       history={draft.chatHistory ?? emptyHistory}
@@ -334,8 +336,11 @@ export default function NewNotePage() {
     <div className={captureStep ? 'pilot-actions' : styles.actions}>
       <button type="button" className="btn-primary" disabled={saving || waitingForLesson} onClick={save}>
         {saving ? 'Saving…' : 'Save'}</button>
-      {captureStep && <button type="button" className="btn-secondary" disabled={summaryPending || saving || waitingForLesson}
-        onClick={summarize}>{summaryPending ? 'Generating…' : 'Generate AI summary'}</button>}
+      {captureStep && <>
+        <button type="button" className="btn-secondary" disabled={summaryPending || saving || waitingForLesson}
+          aria-describedby="summary-ai-disclosure" onClick={summarize}>{summaryPending ? 'Generating…' : 'Generate AI summary'}</button>
+        <p id="summary-ai-disclosure" className={styles.meta}>Generating a summary sends your note to RallyNote. Live AI uses IBM watsonx.</p>
+      </>}
     </div>
   </main>;
 }

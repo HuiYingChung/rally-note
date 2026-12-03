@@ -3,6 +3,8 @@ import { learnerScope } from './learnerScope';
 import { activeConfig, QuotaError } from './rateLimiter';
 import { IbmConfigError } from './ibmCloud';
 import { redisCommand } from './quotaRedis';
+import { aiStepSignal, checkAiDeadline, outsideAiRequest, runWithAiDeadline, waitForAiResult } from './ai-deadline';
+import { AI_WORK_MS } from './ai-timing';
 
 // A daily cache also covers return visits during the same rolling budget window.
 const TTL_MS = 24 * 60 * 60 * 1000;
@@ -72,7 +74,8 @@ export async function sharedResult<T>(
 ): Promise<T> {
   const owner = 'pending:' + randomUUID();
   const send = async (args: Array<string | number>) => {
-    try { return await command(args); } catch { throw new ResultCacheUnavailable(); }
+    checkAiDeadline();
+    try { return await command(args); } catch { checkAiDeadline(); throw new ResultCacheUnavailable(); }
   };
   const saved = await send(['EVAL', takeLock, 1, key, owner, LOCK_MS]);
   if (typeof saved === 'string' && saved.startsWith('result:')) return unseal<T>(saved, secret);
@@ -81,7 +84,7 @@ export async function sharedResult<T>(
     let value: T;
     try { value = await fn(); }
     catch (error) {
-      try { await send(['EVAL', releaseLock, 1, key, owner]); } catch { /* The lease expires. */ }
+      try { await outsideAiRequest(() => command(['EVAL', releaseLock, 1, key, owner])); } catch { /* The lease expires. */ }
       throw error;
     }
     // A confirmed provider attempt has already completed. A later cache-write
@@ -107,6 +110,13 @@ export async function cachedLiveCall<T>(
   request: Request, operation: string, context: unknown, action: () => Promise<T>,
 ): Promise<T> {
   if (process.env.APP_AI_MODE !== 'live') throw new IbmConfigError('The live provider is not enabled.');
+  return runWithAiDeadline(request, () => {
+    const signal = aiStepSignal(AI_WORK_MS);
+    return waitForAiResult(lookupLiveResult(request, operation, context, action), signal);
+  });
+}
+
+async function lookupLiveResult<T>(request: Request, operation: string, context: unknown, action: () => Promise<T>): Promise<T> {
   const learner = learnerScope(request.headers.get('cookie'));
   // Direct clients without the middleware cookie have no private scope to share.
   if (!learner) return action();

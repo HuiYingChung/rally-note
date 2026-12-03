@@ -61,9 +61,9 @@ test('deleting a lesson preserves written notes, deliberate question ties, and u
   assert.deepEqual(db.state.workingState.get('parked').chatsByLesson, { c: { chatComposer: 'c' } });
   assert.deepEqual(db.state.workingState.get('other'), before.workingState.get('other'));
   // An editor opened before deletion can still save its text without restoring the deleted relationship.
-  await updateNote({ ...before.lessonNotes.get('written-archive'), originalText: 'Edited after detachment.' });
+  const saved = await updateNote({ ...before.lessonNotes.get('written-archive'), originalText: 'Edited after detachment.' }, 10);
   assert.deepEqual(db.state.lessonNotes.get('written-archive'), { ...before.lessonNotes.get('written-archive'),
-    originalText: 'Edited after detachment.', lessonId: '', kind: 'regular', date: '2026-11-19' });
+    originalText: 'Edited after detachment.', lessonId: '', kind: 'regular', date: '2026-11-19', updatedAt: saved.updatedAt });
 });
 
 test('a write failure rolls back a single lesson deletion and allows a safe retry', async t => {

@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'next/navigation';
 import Link, { useAppRouter } from '@/components/AppNavigation';
-import { cancelLesson, getLesson } from '@/lib/db';
+import { cancelLesson, getLesson, LessonCancellationConflict } from '@/lib/db';
 import type { Lesson } from '@/lib/types';
 import { effectiveLessonStatus, formatDisplayDate, formatDisplayTime } from '@/lib/clock';
 import { useLessonClock } from '@/lib/useLessonClock';
@@ -39,14 +39,15 @@ function CancellationForm({ lessonId }: { lessonId: string }) {
   }, [lessonId]);
 
   async function handleSave() {
-    if (submitting.current) return;
+    if (!lesson || submitting.current) return;
     submitting.current = true;
     setSaving(true);
     setError('');
     try {
-      await cancelLesson(lessonId, reason);
+      await cancelLesson(lessonId, reason, undefined, lesson.updatedAt);
       router.push(recordUrl);
     } catch (cause) {
+      if (cause instanceof LessonCancellationConflict) setLesson(cause.latest);
       setError(cause instanceof Error ? cause.message : 'Unable to save the cancellation. Please try again.');
       submitting.current = false;
       setSaving(false);

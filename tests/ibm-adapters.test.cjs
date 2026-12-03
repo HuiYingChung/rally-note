@@ -5,6 +5,8 @@ const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const limiter = require('../src/lib/rateLimiter');
 const wx = require('../src/lib/watsonx');
+const { runWithAiDeadline, AiDeadlineError } = require('../src/lib/ai-deadline');
+const { AI_BUDGET_HEADER, aiRequestHeaders } = require('../src/lib/ai-timing');
 
 function mockIBM(t) {
   const prefix = randomUUID();
@@ -71,6 +73,53 @@ test('chat sends correct wire fields and authenticated token', async t => {
   assert.equal(req.json.parameters, undefined);
   assert.deepEqual(req.json.messages.map(m => m.role), ['system', 'user']);
   assert.equal(req.headers.Authorization, 'Bearer token-' + vars.WATSONX_APIKEY);
+});
+
+test('coach feedback requires attributed context and keeps negative or conflicting source statements intact', async t => {
+  const { reply } = mockIBM(t);
+  const samples = [
+    ['I want to loosen my grip.', 'loosen my grip', [], ['I want to loosen my grip.']],
+    ['I wish my coach said to rotate.', 'rotate', [], ['I wish my coach said to rotate.']],
+    ['My coach never told me to rotate.', 'rotate', [], ['My coach never told me to rotate.']],
+    ['Coach said to rotate, but I decided to lift.', 'lift', [], ['Coach said to rotate, but I decided to lift.']],
+    ['教練沒有說要挑球。', '挑球', [], ['教練沒有說要挑球。']],
+    ['My coach told me not to lift.', 'lift', ['My coach told me not to lift.'], []],
+    ['教練提醒我放鬆。', '放鬆', ['放鬆'], []],
+    ['Coach said to lift. Coach said not to lift.', 'lift', ['Coach said to lift.', 'Coach said not to lift.'], []],
+  ];
+  for (const [input, extracted, coachReminders, practiceTopics] of samples) {
+    reply(JSON.stringify({ practiceTopics: [], coachReminders: [extracted] }));
+    assert.deepEqual(await wx.summarizeWithWatsonx(input), { practiceTopics, coachReminders }, input);
+  }
+});
+
+test('IAM and inference share a deadline and consume one reservation for 10s authentication plus 22s inference', async t => {
+  const { calls, answers } = mockIBM(t);
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  answers.iam = () => { now += 10_000; return Response.json({ access_token: 'fixture-token', expires_in: 3600 }); };
+  answers.chat = () => { now += 22_000; return Response.json({ choices: [{ message: { content: 'Fixture response.' } }] }); };
+  const request = new Request('http://localhost', { headers: aiRequestHeaders(now) });
+  assert.equal(await runWithAiDeadline(request, say), 'Fixture response.');
+  assert.equal(calls.slots, 1);
+  assert.equal(calls.chat.length, 1);
+  const expired = new Request('http://localhost', { headers: { [AI_BUDGET_HEADER]: '0' } });
+  await assert.rejects(runWithAiDeadline(expired, say), AiDeadlineError);
+  assert.equal(calls.slots, 1);
+});
+
+test('a request expiring before admission dispatches no inference, an exhausted admitted operation consumes one slot', async t => {
+  const { calls, answers } = mockIBM(t);
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  answers.iam = () => { now += 11_000; return Response.json({ access_token: 'fixture-token', expires_in: 3600 }); };
+  const request = () => new Request('http://localhost', { headers: { [AI_BUDGET_HEADER]: '10000' } });
+  await assert.rejects(runWithAiDeadline(request(), say), AiDeadlineError);
+  assert.equal(calls.slots, 0);
+  answers.chat = () => { now += 12_000; return Response.json({ choices: [{ message: { content: 'Too late.' } }] }); };
+  await assert.rejects(runWithAiDeadline(request(), say), AiDeadlineError);
+  assert.equal(calls.slots, 1);
+  assert.equal(calls.chat.length, 1);
 });
 
 test('shared credential expires using the IAM expiry rather than a fixed lifetime', async t => {

@@ -33,7 +33,9 @@ function Brief({ lessonId }: { lessonId: string }) {
   const [assignError, setAssignError] = useState('');
   const [assigning, setAssigning] = useState('');
   const [revision, setRevision] = useState(0);
-  const retryRequested = useRef(false);
+  const focusRequest = useRef<AbortController | null>(null);
+  const [generating, setGenerating] = useState(false);
+  const [focusError, setFocusError] = useState('');
 
   useEffect(() => {
     const controller = new AbortController();
@@ -45,26 +47,34 @@ function Brief({ lessonId }: { lessonId: string }) {
         const target = lessons.find(l => l.id === lessonId);
         const sources = target ? supportingNotes(target, lessons, notes) : [];
         setData({ target, sources, questions });
-        if (!target || effectiveLessonStatus(target) !== 'scheduled') return;
-        if (!sources.length) { setFocus({ focus: 'No supporting lesson notes yet.', sourceNoteIds: [] }); return; }
-        const retry = retryRequested.current;
-        retryRequested.current = false;
-        const result = await requestPageAi<{ focus: string; sourceNoteIds: string[] }>('/api/lessons/brief', { targetDate: target.date, noteExcerpts: sources.map(({ note }) => ({
-          id: note.id, text: note.originalText.slice(0, 3000),
-        })) }, controller.signal, retry);
-        const validIds = new Set(sources.map(s => s.note.id));
-        if (typeof result.focus !== 'string' || !Array.isArray(result.sourceNoteIds) ||
-            !result.sourceNoteIds.every((id: unknown) => typeof id === 'string' && validIds.has(id))) {
-          throw new Error('The practice focus did not identify its supporting notes.');
-        }
-        if (!controller.signal.aborted) setFocus(result);
       } catch (cause) {
         if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Could not load the lesson brief.');
       }
     }
     void load();
-    return () => controller.abort();
+    return () => { controller.abort(); focusRequest.current?.abort(); };
   }, [lessonId, revision]);
+
+  async function generateFocus() {
+    if (!data?.target || !data.sources.length || focusRequest.current) return;
+    const controller = new AbortController();
+    focusRequest.current = controller;
+    setGenerating(true); setFocusError('');
+    try {
+      const noteExcerpts = data.sources.map(({ note }) => ({ id: note.id, text: note.originalText.slice(0, 3000) }));
+      const result = await requestPageAi<{ focus: string; sourceNoteIds: string[] }>('/api/lessons/brief',
+        { targetDate: data.target.date, noteExcerpts }, controller.signal, true);
+      const validIds = new Set(noteExcerpts.map(item => item.id));
+      if (typeof result.focus !== 'string' || !Array.isArray(result.sourceNoteIds) ||
+          !result.sourceNoteIds.every(id => validIds.has(id))) throw new Error('The practice focus did not identify its supporting notes.');
+      if (!controller.signal.aborted) setFocus(result);
+    } catch (cause) {
+      if (!controller.signal.aborted) setFocusError(cause instanceof Error ? cause.message : 'Could not generate a practice focus.');
+    } finally {
+      focusRequest.current = null;
+      if (!controller.signal.aborted) setGenerating(false);
+    }
+  }
 
   async function assign(id: string) {
     if (assigning) return;
@@ -83,7 +93,7 @@ function Brief({ lessonId }: { lessonId: string }) {
   const open = (data?.questions || []).filter(q => q.status === 'open' && q.listVisible);
   const assigned = open.filter(q => q.targetLessonId === lessonId);
   const pending = open.filter(q => !q.targetLessonId);
-  const supporting = (data?.sources || []).filter(row => focus?.sourceNoteIds.includes(row.note.id));
+  const supporting = focus ? (data?.sources || []).filter(row => focus.sourceNoteIds.includes(row.note.id)) : data?.sources || [];
   const first = supporting[0]?.note;
   const firstTopics = first ? noteTopicIds(first) : [];
   const topic = learningTopics.find(t => firstTopics.includes(t.id));
@@ -91,10 +101,10 @@ function Brief({ lessonId }: { lessonId: string }) {
   return <main className="page-content">
     <Link className="back-link" href={parent}>Back to {parentLabel}</Link>
     <h1 className="page-title">Next Lesson Brief</h1>
-    {error && <div role="alert"><p className="field-error">{error}</p><button className="btn-secondary" onClick={() => { retryRequested.current = true; setRevision(r => r + 1); }}>Retry</button></div>}
+    {error && <div role="alert"><p className="field-error">{error}</p><button className="btn-secondary" onClick={() => setRevision(r => r + 1)}>Retry</button></div>}
     {!data && !error && <p role="status">Loading your lesson…</p>}
     {data && !available && (target ? <p>This lesson is no longer upcoming.</p> : <p role="alert">Lesson not found.</p>)}
-    {available && target && <>
+    {available && target && data && <>
       <p className="meta">{formatDisplayDate(target.date)} · {formatDisplayTime(target.time)}</p>
       <p className="meta">{target.coach} · {target.location}</p>
       {target.planNotes?.trim() && <section className="card">
@@ -103,8 +113,15 @@ function Brief({ lessonId }: { lessonId: string }) {
       </section>}
       <section className="card feature-card" aria-labelledby="past-lesson-notes">
         <h2 className="section-title" id="past-lesson-notes">From past lesson notes</h2>
-        {!focus && !error && <p role="status">Reviewing past lesson notes…</p>}
-        {focus && <p>{focus.focus}</p>}
+        {!data.sources.length && <p>No supporting lesson notes yet.</p>}
+        {!!data.sources.length && !focus && <>
+          <p id="brief-ai-disclosure">Generating a focus sends the lesson date and the first 3,000 characters of each listed note to RallyNote. When live AI is enabled, IBM watsonx processes these excerpts.</p>
+          <button className="btn-secondary" disabled={generating} onClick={generateFocus} aria-describedby="brief-ai-disclosure">
+            {generating ? 'Generating…' : focusError ? 'Retry AI practice focus' : 'Generate AI practice focus'}
+          </button>
+          {focusError && <p role="alert" className="field-error">{focusError}</p>}
+        </>}
+        {focus && <p role="status">{focus.focus}</p>}
         {supporting.length > 0 && <ul className="mt-3" aria-label="Source notes">
           {supporting.map(({ note, lesson }) => <li key={note.id}>
             <Link className="btn-link" href={withReturn('/notes/' + encodeURIComponent(note.id), current)}>

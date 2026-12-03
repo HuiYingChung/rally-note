@@ -5,6 +5,7 @@ const dbApi = require('../src/lib/db');
 const { journalResetKey, clearAllData, syncJournalSession } = require('../src/lib/clear-all-data');
 const { getLessonFavorites, saveLessonFavorites } = require('../src/lib/lesson-favorites');
 const { seedIfNeeded } = require('../src/lib/seed');
+const { openJournalSession } = require('../src/lib/journal-session');
 
 const stores = ['lessons', 'lessonNotes', 'coachQuestions', 'noteQuestionLinks', 'cancellations', 'workingState'];
 const capture = 'capture-12345678';
@@ -20,6 +21,8 @@ function storage(entries = {}) {
   };
 }
 function setup(t) {
+  openJournalSession(undefined);
+  t.after(() => openJournalSession(undefined));
   const db = database(Object.fromEntries([...stores, 'teachingCards','appMeta'].map(name => [name, []])));
   t.mock.method(dbApi, 'getDB', async () => db);
   const original = Object.getOwnPropertyDescriptor(globalThis, 'window');
@@ -74,8 +77,30 @@ test('reset and first entry never race sample lessons back into an explicitly cl
   await Promise.all([clearAllData(),seedIfNeeded()]);
   assert.ok(db.state.teachingCards.size>0);
   assert.ok(stores.every(name=>db.state[name].size===0));
+  openJournalSession(db.state.appMeta.get(journalResetKey).revision);
   await Promise.all([seedIfNeeded(),clearAllData()]);
   assert.ok(stores.every(name=>db.state[name].size===0));
+});
+
+test('writes queued by a pre-clear tab cannot restore drafts, notes, questions or settings', async t => {
+  const { db } = setup(t);
+  t.mock.method(require('idb'), 'openDB', async () => db);
+  const { newCaptureDraft } = require('../src/lib/noteCapture');
+  const { commitCapturedNote } = require('../src/lib/captureStorage');
+  const { saveCoachQuestion } = require('../src/lib/question-store');
+  const draft = { ...newCaptureDraft(capture, '', '/notes'), originalText: 'Practice before the reset.' };
+  await dbApi.saveWorkingState(draft);
+  await clearAllData();
+  for (const operation of [
+    () => dbApi.saveWorkingState(draft), () => commitCapturedNote(draft, false),
+    () => saveCoachQuestion({ id: 'old-question', wording: 'Old question?' }),
+    () => saveLessonFavorites('locations', ['Old court']), () => clearAllData(),
+  ]) await assert.rejects(operation(), /journal was cleared/);
+  assert.ok(stores.every(name => db.state[name].size === 0));
+  assert.deepEqual(await getLessonFavorites(), { coaches: [], locations: [], times: [] });
+  openJournalSession(await seedIfNeeded());
+  await commitCapturedNote({ ...draft, id: 'capture-newjournal', originalText: 'A fresh note.' }, false);
+  assert.equal(db.state.lessonNotes.get('note-newjournal').originalText, 'A fresh note.');
 });
 
 test('a returning tab discards its pre-reset undo and drafts before restoring a page', async t => {

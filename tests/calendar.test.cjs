@@ -82,6 +82,8 @@ test('a stale reschedule cannot resurrect a cancellation or overwrite another re
   assert.throws(()=>applyReschedule({...a,status:'cancelled'},a.updatedAt,edit,at),/no longer scheduled/);
   assert.throws(()=>applyReschedule({...a,updatedAt:2},a.updatedAt,edit,at),/changed/);
   assert.throws(()=>applyReschedule(a,a.updatedAt,edit,new Date('2026-11-21T00:00Z')),/no longer scheduled/);
+  assert.throws(()=>applyReschedule(a,a.updatedAt,{...edit,date:'2026-11-17'},at),/future date and time/);
+  assert.throws(()=>applyReschedule(a,a.updatedAt,{...edit,date:'2026-11-18',time:'12:00'},at),/future date and time/);
   const updated=applyReschedule(a,a.updatedAt,edit,at);
   assert.equal(updated.id,a.id); assert.equal(updated.date,edit.date); assert.ok(updated.updatedAt>a.updatedAt);
 });

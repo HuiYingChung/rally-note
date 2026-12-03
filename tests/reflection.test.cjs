@@ -51,6 +51,19 @@ test('draft shares preserve the original note once, including expansions and act
   assert.equal(mergeLearnerContributions('', ['My reach', 'My reaction']), 'My reach My reaction');
 });
 
+test('review and local recovery preserve a Chinese or mixed-language opening once', async () => {
+  for (const [opening, extra] of [['我練了短發球。', '教練提醒我放鬆。'], ['Ready？', '先放鬆！Move back.'], ['Short serve.', ' I moved back.']]) {
+    const expanded = opening + extra;
+    const history = [greeting, learner(expanded)];
+    const review = await post(draft, { existingText: opening, review: true, history });
+    assert.equal(review.status, 200);
+    assert.equal(review.data.draft, expanded);
+    assert.equal(mergeLearnerContributions(opening, [expanded]), expanded);
+  }
+  assert.equal(mergeLearnerContributions('第一句。\n第二句？', ['第二句？新動作。Keep going!']),
+    '第一句。\n第二句？\n\n新動作。Keep going!');
+});
+
 test('only delivered follow-ups consume rounds; the third answer can be drafted but never requests a fourth', async () => {
   const history = [greeting, learner('I practised my serve.')];
   for (let roundCount = 0; roundCount < 3; roundCount++) {

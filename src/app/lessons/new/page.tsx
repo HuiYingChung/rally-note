@@ -1,5 +1,5 @@
 'use client';
-import { Suspense, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link, { useAppRouter } from '@/components/AppNavigation';
 import LessonEntryFields from '@/components/LessonEntryFields';
@@ -29,6 +29,11 @@ function NewLessonForm({ origin, preset }: { origin: string; preset: string }) {
   const [planNotes, setPlanNotes] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    const first = Object.keys(errors)[0];
+    if (first && first !== 'form') document.getElementById(first)?.focus();
+  }, [errors]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -67,7 +72,7 @@ function NewLessonForm({ origin, preset }: { origin: string; preset: string }) {
 
   function field(id: string) {
     return errors[id] ? (
-      <p className="field-error" role="alert">{errors[id]}</p>
+      <p id={id + '-error'} className="field-error" role="alert">{errors[id]}</p>
     ) : null;
   }
 
@@ -78,7 +83,8 @@ function NewLessonForm({ origin, preset }: { origin: string; preset: string }) {
       <form onSubmit={handleSubmit} noValidate>
         <div className="form-group">
           <label htmlFor="date">Date</label>
-          <input id="date" type="date" value={date} onChange={e => setDate(e.target.value)} aria-required="true" />
+          <input id="date" type="date" value={date} onChange={e => setDate(e.target.value)} aria-required="true"
+            aria-invalid={errors.date ? true : undefined} aria-describedby={errors.date ? 'date-error' : undefined} />
           {field('date')}
         </div>
         <LessonEntryFields time={time} onTimeChange={setTime} coach={coach} location={location} onCoachChange={setCoach}

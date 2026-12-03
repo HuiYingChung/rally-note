@@ -1,7 +1,8 @@
 import { getDB } from './db';
 import { reviewedTeachingCards } from './knowledge';
+import { checkJournalRevision, closeJournalSession, journalResetKey } from './journal-session';
 
-export const journalResetKey = 'rally-note:journal-reset';
+export { journalResetKey };
 const journalStores = [
   'lessons', 'lessonNotes', 'coachQuestions', 'noteQuestionLinks', 'cancellations', 'workingState',
 ] as const;
@@ -38,6 +39,7 @@ export async function clearAllData(): Promise<void> {
   const tx = db.transaction([...journalStores, 'appMeta', 'teachingCards'], 'readwrite');
   const cards = tx.objectStore('teachingCards');
   const meta = tx.objectStore('appMeta');
+  await checkJournalRevision(meta);
   await Promise.all([
     ...journalStores.map(name => tx.objectStore(name).clear()),
     cards.clear(),
@@ -46,6 +48,7 @@ export async function clearAllData(): Promise<void> {
     meta.put({ id: journalResetKey, revision }),
     tx.done,
   ]);
+  closeJournalSession();
   syncJournalSession(revision);
   try {
     window.localStorage.removeItem('rally-note-seeded-v1');

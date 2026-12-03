@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { checkProviderAvailability } from './rateLimiter';
+import { aiStepSignal, checkAiDeadline, outsideAiRequest } from './ai-deadline';
 
 export class IbmConfigError extends Error {}
 export class IbmServiceError extends Error {
@@ -25,7 +26,7 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 // Includes the response-body read in the timeout. Provider error bodies may contain learner input.
 export async function postIbmJson(service: string, url: string, headers: Record<string, string>,
   body: BodyInit, timeout: number): Promise<unknown> {
-  const signal = AbortSignal.timeout(timeout);
+  const signal = aiStepSignal(timeout);
   try {
     const response = await fetch(url, { method: 'POST', headers, body, signal, redirect: 'error', cache: 'no-store' });
     if (!response.ok) {
@@ -34,12 +35,15 @@ export async function postIbmJson(service: string, url: string, headers: Record<
       throw new IbmServiceError(`${service} returned HTTP ${response.status}.`, retryable);
     }
     try {
-      return await response.json();
+      const result: unknown = await response.json();
+      checkAiDeadline();
+      return result;
     } catch (error) {
       if (signal.aborted) throw error;
       throw new IbmServiceError(`${service} returned invalid JSON.`);
     }
   } catch (error) {
+    checkAiDeadline();
     if (error instanceof IbmServiceError) throw error;
     throw new IbmServiceError(`${service} could not complete the request. Please try again.`, true);
   }
@@ -75,7 +79,7 @@ export async function getIbmIamToken(key: string): Promise<string> {
   const pending = exchanges.get(keyId);
   if (pending) return (await pending).value;
   tokens.delete(keyId);
-  const refresh = exchangeIamToken(key);
+  const refresh = outsideAiRequest(() => exchangeIamToken(key));
   exchanges.set(keyId, refresh);
   try {
     const token = await refresh;

@@ -2,7 +2,7 @@
 // the application's real public helpers. Store records are structured clones.
 function database(initial) {
   const keyOf = row => String(row.id ?? [row.noteId, row.questionId]);
-  const state = Object.fromEntries(Object.entries(initial).map(([name, rows]) =>
+  const state = Object.fromEntries(Object.entries({ appMeta: [], ...initial }).map(([name, rows]) =>
     [name, new Map(rows.map(row => [keyOf(row), structuredClone(row)]))]));
   let last = Promise.resolve();
   return {

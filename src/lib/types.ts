@@ -53,6 +53,8 @@ export interface NoteQuestionLink {
   wording: string; // snapshot at time of link
   tiedToNote?: true; // Explicitly saved to this note, including before an answer is available.
   answer?: string;
+  /** Status when this question was archived with a cancelled lesson. Absent from older snapshots. */
+  statusAtCancellation?: QuestionStatus;
   status: QuestionStatus; // last displayed status
 }
 

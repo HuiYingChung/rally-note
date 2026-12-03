@@ -21,7 +21,9 @@ The text tutor and note summaries use the server-only `WATSONX_*` settings. Choo
 
 Public live mode shares five attempts per rolling minute and 30 per rolling 24 hours across all learners, routes and instances. Production and shared previews using the same IBM budget must use the same durable, non-evicting Redis primary. Configure its HTTPS REST endpoint and read/write token in `RATE_REDIS_REST_URL` and `RATE_REDIS_REST_TOKEN`. An admitted provider request uses one slot even if IBM returns an error. When the shared store cannot confirm a reservation, the service returns HTTP 503. An exhausted window returns HTTP 429 with the wait time. Setting either limit to zero disables live operations.
 
-Opening the tutor, typing, editing and saving are local. Each uncached follow-up uses one model request, up to three per conversation. **Review draft** uses one more request to organize lesson observations, reported coach feedback and optional AI suggestions. After a failed request, **Use this chat as a note** keeps the learner’s words and lets them choose which tutor replies to include locally. On the direct writing path, generating a summary is optional. Generating a question suggestion or a lesson brief may use an additional call when the input has no reusable result. Related concept search runs locally. An unchanged successful result can be reused for the same learner. The journal keeps manual saving available when a provider is unavailable or the trial budget has run out.
+Opening the tutor, typing, editing and saving are local. Each uncached follow-up uses one model request, up to three per conversation. **Review draft** uses one more request to organize lesson observations, reported coach feedback and optional AI suggestions. After a failed request, **Use this chat as a note** keeps the learner’s words and lets them choose which tutor replies to include locally. On the direct writing path, generating a summary is optional.
+
+Opening a lesson brief shows local lesson details and questions. Choosing to generate a practice focus sends excerpts from up to five notes to RallyNote. Question forms start with a local example. Where available, choosing an AI question suggestion sends the source note text. In live mode, IBM watsonx processes these requests and a successful result can be reused for the same learner for up to 24 hours. Related concept search and manual saving work locally.
 
 ## Teaching cards
 
@@ -36,6 +38,7 @@ Open **Settings** from the calendar to save up to five coaches, five locations a
 ## Checks
 
 ```powershell
+npm run lint
 npm test
 npm run typecheck
 npm run build
@@ -55,8 +58,12 @@ To check manual saving at the limit, start a local live server with `RATE_LOCAL_
 
 The tag `bob-phase1` identifies Bob’s original delivery. The tag `phase1-repaired` identifies the repaired handoff. Run `git log --oneline --decorate` to see both, or `git diff --stat bob-phase1 phase1-repaired` to compare them.
 
-After a Bob session, run the command below locally. It records the Git revision, changed paths, and the exit results of tests, typecheck and build in `docs/bob-runs/`. It works with the Bob editor closed. Use one verification run per handoff. Export any private conversation separately to the ignored `bob-raw/` directory if you want a verbatim copy.
+Follow the [Bob handoff instructions in AGENTS.md](AGENTS.md#verification-record-for-every-bob-handoff) after each implementation or correction round. Prepare a private-settings-free Git copy at the same HEAD with that round’s staged, unstaged and untracked project changes. Set `APP_AI_MODE=fixture` in the verification copy. Run the recorder **from that copy** with a short feature and round label.
 
 ```powershell
-npm run --silent bob:record -- "Phase 2 IBM integration" --since phase1-repaired --quiet
+npm run --silent bob:record -- "Lesson editing round 1" --quiet
 ```
+
+Append any required browser checks and their results to the generated record, including failures. Copy the Markdown file printed after `Saved` back to the project’s `docs/bob-runs/` with the generated filename, verify it exists, and include its relative path in the handoff. If recording fails before the file is written, report the error and missing record.
+
+The record contains the Git revision, changed paths and check results. Private Bob conversation exports belong in the ignored `bob-raw/` directory.

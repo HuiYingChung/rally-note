@@ -23,7 +23,8 @@ export function formatChatAsNote(existingText: string, history: ChatMessage[]): 
 }
 
 function sentences(text: string): string[] {
-  return text.split(/(?<=[.!?])\s+|[\r\n]+/u).map(sentence => sentence.trim()).filter(Boolean);
+  return text.match(/[^\r\n]+?(?:[。！？]+[」』”"]*|[.!?]+[”"]*(?=\s|$)|(?=[\r\n]|$))/gu)
+    ?.map(sentence => sentence.trim()).filter(Boolean) ?? [];
 }
 
 /** Check only exact sentences the learner supplied in both the note and the opening share. */
@@ -44,7 +45,8 @@ export function mergeLearnerContributions(existingText: string, learnerParts: st
   let existing = existingText.trim();
   const shares = learnerParts.map(part => part.trim()).filter(Boolean);
   const opening = shares[0];
-  if (existing && opening?.startsWith(existing) && /^[\s.,!?:;]/u.test(opening.slice(existing.length))) {
+  if (existing && opening?.startsWith(existing) &&
+      (/[。！？.!?][」』”"]*$/u.test(existing) || /^[\s\p{P}]/u.test(opening.slice(existing.length)))) {
     // The learner used the whole note as the start of their opening share.
     existing = opening;
   }
@@ -54,7 +56,18 @@ export function mergeLearnerContributions(existingText: string, learnerParts: st
   for (const share of shares) {
     const parts = sentences(share);
     const newParts = parts.filter(sentence => !seen.has(sentence));
-    if (newParts.length) additions.push(newParts.length === parts.length ? share : newParts.join(' '));
+    if (newParts.length === parts.length && parts.length) additions.push(share);
+    else if (newParts.length) {
+      // Remove duplicate sentences in place so the remaining text keeps its original punctuation and spacing.
+      let offset = 0;
+      let retained = '';
+      for (const sentence of parts) {
+        const start = share.indexOf(sentence, offset);
+        if (!seen.has(sentence)) retained += share.slice(offset, start) + sentence;
+        offset = start + sentence.length;
+      }
+      additions.push(retained.trim());
+    }
     parts.forEach(sentence => seen.add(sentence));
   }
   return [existing, additions.join(' ')].filter(Boolean).join('\n\n');

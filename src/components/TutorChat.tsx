@@ -2,6 +2,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { MAX_REFLECTION_ROUNDS, REFLECTION_GREETING, mergeLearnerContributions } from '@/lib/reflection-text';
 import { extractReportedContent, readSummary } from '@/lib/noteCapture';
+import { MAX_REFLECTION_MESSAGE_CHARS } from '@/lib/captureLimits';
+import { AI_CLIENT_WAIT_MS, aiRequestHeaders } from '@/lib/ai-timing';
 import type { ChatMessage, WorkingState } from '@/lib/types';
 
 type ChatDraft = Pick<WorkingState, 'chatHistory' | 'chatRoundCount' | 'chatComposer'>;
@@ -29,6 +31,7 @@ export default function TutorChat({
   const startedWithComposer = useRef(!!composer);
   const [pending, setPending] = useState<Operation | null>(null);
   const [error, setError] = useState<{ message: string; replyFailed: boolean } | null>(null);
+  const [editedTurn, setEditedTurn] = useState<string>();
   const request = useRef<{ controller: AbortController; operation: Operation } | null>(null);
   const conversation = useRef<HTMLDivElement>(null);
   const showOpeningDots = !history.length && !reducedMotion && !startedWithComposer.current;
@@ -36,6 +39,9 @@ export default function TutorChat({
   const lastWasLearner = history.at(-1)?.role === 'learner';
   const atLimit = roundCount >= MAX_REFLECTION_ROUNDS;
   const busyDraft = pending === 'draft' || pending === 'chat-note';
+  const excess = composer.trim().length - MAX_REFLECTION_MESSAGE_CHARS;
+  const invalidTurn = history.findIndex(turn => turn.role === 'learner' && turn.content.length > MAX_REFLECTION_MESSAGE_CHARS);
+  const repairText = editedTurn ?? history[invalidTurn]?.content ?? '';
   const canFinish = hasShare && !busyDraft && !disabled;
   const replyFailed = error?.replyFailed ?? false;
 
@@ -70,7 +76,8 @@ export default function TutorChat({
     request.current = { controller, operation };
     setPending(operation);
     if (!replyFailed) setError(null);
-    const timer = window.setTimeout(() => controller.abort(), 30_000);
+    const startedAt = Date.now();
+    const timer = window.setTimeout(() => controller.abort(), AI_CLIENT_WAIT_MS);
     const drafting = operation !== 'reply';
     async function applyResult() {
       if (controller.signal.aborted) return;
@@ -82,7 +89,7 @@ export default function TutorChat({
       }
       const response = await fetch(drafting ? '/api/notes/chat-draft' : '/api/notes/reflect', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: aiRequestHeaders(startedAt),
         signal: controller.signal,
         body: JSON.stringify(drafting ? { history: turns, existingText, review: true } : { history: turns, roundCount }),
       });
@@ -120,7 +127,7 @@ export default function TutorChat({
 
   function send() {
     const content = composer.trim();
-    if (!content || disabled || request.current || lastWasLearner) return;
+    if (!content || excess > 0 || invalidTurn >= 0 || disabled || request.current || lastWasLearner) return;
     const turns: ChatMessage[] = [...messages, { role: 'learner', content }];
     // Save the turn and clear the composer together, before contacting the service.
     onChange({ chatHistory: turns, chatRoundCount: roundCount, chatComposer: '' });
@@ -134,7 +141,7 @@ export default function TutorChat({
   }
 
   function finish() {
-    if (canFinish) void submit('draft', turnsForNote());
+    if (canFinish && excess <= 0 && invalidTurn < 0) void submit('draft', turnsForNote());
   }
 
   function cancel() {
@@ -144,13 +151,15 @@ export default function TutorChat({
   }
 
   const showTyping = showOpeningDots || pending === 'reply';
-  const canRetry = lastWasLearner && !atLimit && !pending && !disabled;
+  const canRetry = lastWasLearner && !atLimit && !pending && !disabled && invalidTurn < 0;
 
   return (
     <section className="tutor-chat" aria-label="Chat with your AI tutor">
       <div ref={conversation} className="tutor-conversation" role="log" aria-live="polite" aria-atomic="false" aria-label="Tutor conversation">
         {!showOpeningDots && messages.map((msg, i) => (
-          <div key={i} className={msg.role === 'tutor' ? 'tutor-bubble' : 'learner-bubble'}>{msg.content}</div>
+          <div key={i} className={msg.role === 'tutor' ? 'tutor-bubble' : 'learner-bubble'}>
+            <strong>{msg.role === 'tutor' ? 'AI tutor' : 'You'}</strong><br /><span className="chat-message-text">{msg.content}</span>
+          </div>
         ))}
         {showTyping && (
           <div className={reducedMotion ? 'tutor-bubble' : 'tutor-bubble tutor-typing'}
@@ -162,6 +171,18 @@ export default function TutorChat({
       </div>
 
       {error && !pending && <p className="field-error" role="alert">{error.message} {replyFailed ? 'Select Try again to request the reply.' : 'Select Review draft to try again.'} Your messages are still here.</p>}
+
+      {invalidTurn >= 0 && <div className="form-group">
+        <label htmlFor="tutor-repair">Edit a saved message</label>
+        <p id="tutor-repair-limit">This earlier message exceeds 2,000 characters. Shorten it to continue the conversation.</p>
+        <textarea id="tutor-repair" rows={4} aria-describedby="tutor-repair-limit" value={repairText}
+          onChange={event => setEditedTurn(event.target.value)} />
+        <button type="button" className="btn-secondary" disabled={disabled || !repairText.trim() || repairText.trim().length > MAX_REFLECTION_MESSAGE_CHARS}
+          onClick={() => {
+            onChange({ chatHistory: history.map((turn, index) => index === invalidTurn ? { ...turn, content: repairText.trim() } : turn) });
+            setEditedTurn(undefined);
+          }}>Save edited message</button>
+      </div>}
 
       {!hasShare && existingText.trim() && (
         <div style={{ fontSize: '.9375rem' }}>
@@ -187,19 +208,21 @@ export default function TutorChat({
             }
           }}
           placeholder={atLimit ? 'Type your final answer…' : 'Type your answer… (Enter to send)'}
-          aria-label="Your message to the AI tutor" />
+          aria-label="Your message to the AI tutor" aria-invalid={excess > 0 || undefined}
+          aria-describedby={excess > 0 ? 'tutor-length-error' : undefined} />
+        {excess > 0 && <p id="tutor-length-error" role="status" className="field-error">Shorten this message by {excess.toLocaleString('en-US')} {excess === 1 ? 'character' : 'characters'} to meet the 2,000-character limit.</p>}
       </div>}
 
       <div style={{ display: 'grid', gap: '.5rem' }}>
         {!replyFailed && <button type="button" className="btn-secondary" onClick={send}
-          disabled={disabled || !!pending || !composer.trim() || lastWasLearner}>
+          disabled={disabled || !!pending || !composer.trim() || excess > 0 || invalidTurn >= 0 || lastWasLearner}>
           Send
         </button>}
         {(replyFailed || canRetry) && <button type="button" className={replyFailed ? 'btn-primary' : 'btn-secondary'} disabled={!canRetry}
           onClick={() => { if (!request.current) void submit('reply', messages); }}>
           {replyFailed ? 'Try again' : 'Get tutor reply'}
         </button>}
-        {hasShare && !replyFailed && <button type="button" className="btn-primary" onClick={finish} disabled={!canFinish}>
+        {hasShare && !replyFailed && <button type="button" className="btn-primary" onClick={finish} disabled={!canFinish || excess > 0 || invalidTurn >= 0}>
           {busyDraft ? 'Preparing draft…' : 'Review draft'}
         </button>}
         {error && hasShare && <>

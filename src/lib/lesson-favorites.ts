@@ -1,4 +1,5 @@
 import { getDB } from './db';
+import { checkJournalRevision } from './journal-session';
 
 export interface LessonFavorites {
   coaches: string[];
@@ -52,6 +53,7 @@ export async function saveLessonFavorites(list: keyof LessonFavorites, values: r
   if (favorites.length > maxLessonFavorites) throw new Error('Save up to five favorite ' + list + '.');
   const db = await getDB();
   const tx = db.transaction('appMeta', 'readwrite');
+  await checkJournalRevision(tx.store);
   const id = keys[list];
   await Promise.all([favorites.length ? tx.store.put({ id, favorites }) : tx.store.delete(id), tx.done]);
   return favorites;

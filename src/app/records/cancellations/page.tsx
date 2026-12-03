@@ -4,7 +4,7 @@ import Link from '@/components/AppNavigation';
 import { useSearchParams } from 'next/navigation';
 import { getAllCancellations, getAllLessons, getAllNotes } from '@/lib/db';
 import type { Cancellation } from '@/lib/types';
-import { formatDisplayDate, formatDisplayTime } from '@/lib/clock';
+import { formatDisplayDate, formatDisplayTime, toLocalDate } from '@/lib/clock';
 import { safeReturn, withReturn } from '@/lib/navigation';
 import { returnLabel } from '@/lib/navigation-label';
 
@@ -35,7 +35,7 @@ function History() {
       !events ? <p>Loading…</p> : !events.length ? <p className="empty-state">No cancellations recorded.</p> :
       events.map(({event, hasLesson, noteId}) => <article key={event.id} className="card">
         <h2 className="card-title">{formatDisplayDate(event.sessionDate)} · {formatDisplayTime(event.sessionTime)}</h2>
-        <p className="meta">Cancelled on {new Date(event.cancelledAt).toLocaleDateString('en-US', {month:'short', day:'numeric', year:'numeric'})}</p>
+        <p className="meta">Cancelled on {formatDisplayDate(toLocalDate(new Date(event.cancelledAt)))}</p>
         {event.reason && <p>{event.reason}</p>}
         {hasLesson && <p><Link className="btn-link" href={withReturn('/lessons/' + encodeURIComponent(event.lessonId), path)}>View lesson record</Link></p>}
         {noteId && <p><Link className="btn-link" href={withReturn('/notes/' + encodeURIComponent(noteId), path)}>View cancellation note</Link></p>}

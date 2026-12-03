@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { randomUUID, randomBytes } = require('node:crypto');
-const { clearCache, sharedResult } = require('../src/lib/resultCache');
+const { cachedLiveCall, clearCache, sharedResult } = require('../src/lib/resultCache');
 const summary = require('../src/app/api/notes/summarize/route');
 
 function redisResults() {
@@ -115,6 +115,43 @@ test('an explicit retry can recover from a failed inference; unscoped requests n
   for (let i = 0; i < 2; i++) assert.equal((await postSummary('', note)).status, 200);
   assert.equal(mock.chat, 4);
   assert.equal(mock.reserved, 4);
+});
+
+test('the current summary bypasses older cached results that did not check coach attribution', async t => {
+  const mock = live(t);
+  const learner = randomUUID(), note = 'I want to loosen my grip.';
+  const priorRequest = new Request('http://localhost', { headers: headers(learner) });
+  await cachedLiveCall(priorRequest, 'summarize', [note, false], async () => ({ practiceTopics: [], coachReminders: [note] }));
+  const response = await postSummary(learner, note);
+  assert.deepEqual(await response.json(), { practiceTopics: [note], coachReminders: [] });
+  assert.equal(mock.chat, 1);
+});
+
+test('disconnect after reservation keeps the paid result for a retry with a fresh signal', async t => {
+  const mock = live(t);
+  const learner = randomUUID(), note = 'I practiced my serve.';
+  const abort = new AbortController();
+  let admitted, finish;
+  const started = new Promise(resolve => { admitted = resolve; });
+  const wait = new Promise(resolve => { finish = resolve; });
+  const wx = require('../src/lib/watsonx');
+  const original = wx.summarizeWithWatsonx;
+  t.mock.method(wx, 'summarizeWithWatsonx', async (...args) => {
+    const result = await original(...args);
+    admitted();
+    await wait;
+    return result;
+  });
+  const first = summary.POST(new Request('http://localhost', { method: 'POST', headers: headers(learner),
+    body: JSON.stringify({ text: note }), signal: abort.signal }));
+  await started;
+  abort.abort();
+  assert.equal((await first).status, 504);
+  const retry = postSummary(learner, note);
+  finish();
+  assert.equal((await retry).status, 200);
+  assert.equal(mock.reserved, 1);
+  assert.equal(mock.chat, 1);
 });
 
 test('two independent workers share one in-flight provider result; a failed owner is never auto-retried', async () => {

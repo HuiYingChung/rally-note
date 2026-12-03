@@ -24,6 +24,7 @@ export default function GlobalError({
           <h1 className="page-title">Something went wrong</h1>
           <p className="error-text">RallyNote couldn’t display this page.</p>
           <button type="button" className="btn-primary" onClick={() => retryFailedPage(error, reset)}>Try again</button>
+          {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- This recovery link must work independently of the failed app shell. */}
           <a href="/" className="btn-secondary">Go to home</a>
         </main>
       </body>

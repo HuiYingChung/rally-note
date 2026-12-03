@@ -1,6 +1,7 @@
 import { openDB, DBSchema, IDBPDatabase } from 'idb';
 import { effectiveLessonStatus, now } from './clock';
 import { captureNoteId } from './noteCapture';
+import { journalWrite } from './journal-session';
 import type {
   Lesson,
   LessonNote,
@@ -14,7 +15,7 @@ import type {
 const DB_NAME = 'rally-note';
 const DB_VERSION = 2;
 
-interface RallyNoteDB extends DBSchema {
+export interface RallyNoteDB extends DBSchema {
   appMeta: { key: string; value: { id: string; revision?: string; favorites?: string[] } };
   lessons: {
     key: string;
@@ -117,7 +118,8 @@ export async function getLesson(id: string): Promise<Lesson | undefined> {
 
 export async function saveLesson(lesson: Lesson): Promise<void> {
   const db = await getDB();
-  await db.put('lessons', lesson);
+  const tx = await journalWrite(db, ['lessons']);
+  await Promise.all([tx.objectStore('lessons').put(lesson), tx.done]);
 }
 
 // --- LessonNote helpers ---
@@ -138,21 +140,35 @@ export async function getNotesByLesson(lessonId: string): Promise<LessonNote[]> 
 
 export async function saveNote(note: LessonNote): Promise<void> {
   const db = await getDB();
-  await db.put('lessonNotes', note);
+  const tx = await journalWrite(db, ['lessonNotes']);
+  await Promise.all([tx.objectStore('lessonNotes').put(note), tx.done]);
 }
 
-export async function updateNote(note: LessonNote): Promise<void> {
+export class NoteEditConflict extends Error {
+  constructor(public latest: LessonNote) {
+    super('Another tab saved changes to this note. Your edits are still here.');
+  }
+}
+
+export async function updateNote(note: LessonNote, expectedVersion: number): Promise<LessonNote> {
   const db = await getDB();
-  const tx = db.transaction('lessonNotes', 'readwrite');
-  const current = await tx.store.get(note.id);
+  const tx = await journalWrite(db, ['lessonNotes']);
+  const notes = tx.objectStore('lessonNotes');
+  const current = await notes.get(note.id);
   if (!current) throw new Error('This note was deleted.');
+  if (current.updatedAt !== expectedVersion) throw new NoteEditConflict(current);
   // Editing note text may race with deletion of its lesson in another tab.
-  await Promise.all([tx.store.put({ ...note, lessonId: current.lessonId, kind: current.kind, date: current.date }), tx.done]);
+  const updated = { ...note, lessonId: current.lessonId, kind: current.kind, date: current.date,
+    updatedAt: Math.max(Date.now(), (current.updatedAt || 0) + 1) };
+  // Editing the canonical text replaces old voice-only text as well as typed text.
+  delete updated.acceptedTranscript;
+  await Promise.all([notes.put(updated), tx.done]);
+  return updated;
 }
 
 export async function deleteNote(noteId: string): Promise<void> {
   const db = await getDB();
-  const tx = db.transaction(['lessonNotes', 'noteQuestionLinks', 'coachQuestions', 'cancellations'], 'readwrite');
+  const tx = await journalWrite(db, ['lessonNotes', 'noteQuestionLinks', 'coachQuestions', 'cancellations']);
   const links = tx.objectStore('noteQuestionLinks');
   const questions = tx.objectStore('coachQuestions');
   const events = tx.objectStore('cancellations');
@@ -189,7 +205,8 @@ export async function getQuestion(id: string): Promise<CoachQuestion | undefined
 
 export async function saveQuestion(q: CoachQuestion): Promise<void> {
   const db = await getDB();
-  await db.put('coachQuestions', q);
+  const tx = await journalWrite(db, ['coachQuestions']);
+  await Promise.all([tx.objectStore('coachQuestions').put(q), tx.done]);
 }
 
 // Update question status and sync all linked note snapshots
@@ -198,7 +215,7 @@ export async function updateQuestionStatus(
   status: CoachQuestion['status']
 ): Promise<void> {
   const db = await getDB();
-  const tx = db.transaction(['coachQuestions', 'noteQuestionLinks'], 'readwrite');
+  const tx = await journalWrite(db, ['coachQuestions', 'noteQuestionLinks']);
   const q = await tx.objectStore('coachQuestions').get(questionId);
   if (q) {
     q.status = status;
@@ -215,12 +232,15 @@ export async function updateQuestionStatus(
 
 export async function setQuestionVisibility(questionId: string, visible: boolean): Promise<void> {
   const db = await getDB();
-  const q = await db.get('coachQuestions', questionId);
+  const tx = await journalWrite(db, ['coachQuestions']);
+  const questions = tx.objectStore('coachQuestions');
+  const q = await questions.get(questionId);
   if (q) {
     q.listVisible = visible;
     q.updatedAt = Date.now();
-    await db.put('coachQuestions', q);
+    await questions.put(q);
   }
+  await tx.done;
 }
 
 // --- NoteQuestionLink helpers ---
@@ -236,17 +256,25 @@ export async function getLinksByQuestion(questionId: string): Promise<NoteQuesti
 
 export async function saveLink(link: NoteQuestionLink): Promise<void> {
   const db = await getDB();
-  await db.put('noteQuestionLinks', link);
+  const tx = await journalWrite(db, ['noteQuestionLinks']);
+  await Promise.all([tx.objectStore('noteQuestionLinks').put(link), tx.done]);
 }
 
 // --- Cancellation helpers ---
+export class LessonCancellationConflict extends Error {
+  constructor(public latest: Lesson) {
+    super('This lesson changed. Review its updated date, time, coach and location before confirming.');
+  }
+}
+
 export async function cancelLesson(
   lessonId: string,
   reason = '',
   at = now(),
+  expectedVersion?: number,
 ): Promise<Cancellation> {
   const db = await getDB();
-  const tx = db.transaction(['lessons', 'cancellations', 'lessonNotes', 'coachQuestions', 'noteQuestionLinks'], 'readwrite');
+  const tx = await journalWrite(db, ['lessons', 'cancellations', 'lessonNotes', 'coachQuestions', 'noteQuestionLinks']);
   const lessons = tx.objectStore('lessons');
   const events = tx.objectStore('cancellations');
   const notes = tx.objectStore('lessonNotes');
@@ -263,6 +291,9 @@ export async function cancelLesson(
   const event = previous.sort((a, b) => a.cancelledAt - b.cancelledAt)[0];
   if (!event && effectiveLessonStatus(lesson, at) !== 'scheduled') {
     throw new Error('Only a scheduled lesson can be cancelled.');
+  }
+  if (!event && expectedVersion !== undefined && expectedVersion !== lesson.updatedAt) {
+    throw new LessonCancellationConflict(lesson);
   }
   const assigned = allQuestions.filter(question => question.targetLessonId === lessonId);
   const stamp = event?.cancelledAt ?? at.getTime();
@@ -293,6 +324,7 @@ export async function cancelLesson(
     if (archiveNoteId) {
       writes.push(links.put({
         noteId: archiveNoteId, questionId: question.id, wording: question.wording, status: question.status,
+        statusAtCancellation: question.status,
       }));
     }
     const released = { ...question, updatedAt: at.getTime() };
@@ -317,7 +349,8 @@ export async function getCancellationsByLesson(lessonId: string): Promise<Cancel
 
 export async function saveCancellation(c: Cancellation): Promise<void> {
   const db = await getDB();
-  await db.put('cancellations', c);
+  const tx = await journalWrite(db, ['cancellations']);
+  await Promise.all([tx.objectStore('cancellations').put(c), tx.done]);
 }
 
 // --- TeachingCard helpers ---
@@ -333,7 +366,8 @@ export async function getCard(id: string): Promise<TeachingCard | undefined> {
 
 export async function saveCard(card: TeachingCard): Promise<void> {
   const db = await getDB();
-  await db.put('teachingCards', card);
+  const tx = await journalWrite(db, ['teachingCards']);
+  await Promise.all([tx.objectStore('teachingCards').put(card), tx.done]);
 }
 
 // --- WorkingState helpers ---
@@ -345,7 +379,7 @@ export async function getWorkingState(id: string): Promise<WorkingState | undefi
 // An unfinished copy in another tab must not replace a generated draft or revive a saved note.
 export async function saveWorkingState(ws: WorkingState): Promise<WorkingState | 'saved' | undefined> {
   const db = await getDB();
-  const tx = db.transaction(['workingState', 'lessonNotes'], 'readwrite');
+  const tx = await journalWrite(db, ['workingState', 'lessonNotes']);
   const store = tx.objectStore('workingState');
   const [saved, previous] = await Promise.all([
     tx.objectStore('lessonNotes').getKey(captureNoteId(ws.id)), store.get(ws.id),
@@ -360,5 +394,6 @@ export async function saveWorkingState(ws: WorkingState): Promise<WorkingState |
 
 export async function deleteWorkingState(id: string): Promise<void> {
   const db = await getDB();
-  await db.delete('workingState', id);
+  const tx = await journalWrite(db, ['workingState']);
+  await Promise.all([tx.objectStore('workingState').delete(id), tx.done]);
 }

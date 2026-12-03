@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { formatDisplayDate, todayLocal } from '@/lib/clock';
 import { isCalendarDate, monthDays, shiftMonth } from '@/lib/noteViews';
 import { DropdownDisplay } from './WrappingSelect';
@@ -33,7 +33,12 @@ export default function DatePicker({ label, value, onChange, placeholder = 'Choo
   const openMonth = isCalendarDate(value) ? value.slice(0, 7) : isCalendarDate(initial + '-01') ? initial : today.slice(0, 7);
   const [open, setOpen] = useState(defaultOpen);
   const [month, setMonth] = useState(openMonth);
+  const [activeDate, setActiveDate] = useState(value || today);
+  const pendingFocus = useRef('');
+  const grid = useRef<HTMLDivElement>(null);
   const dates = monthDays(month);
+  const enabledDays = dates.days.filter(date => (!min || date >= min) && (!max || date <= max));
+  const tabDate = [activeDate, value, today].find(date => enabledDays.includes(date)) ?? enabledDays[0];
   const marked = new Set(markedDates);
   const chosen = isCalendarDate(value) ? formatDisplayDate(value) : specialOption && specialOption.value === value ? specialOption.label : placeholder;
   function choose(date: string) {
@@ -41,6 +46,34 @@ export default function DatePicker({ label, value, onChange, placeholder = 'Choo
     onChange(date);
     trigger.current?.focus();
   }
+  function moveFocus(event: KeyboardEvent<HTMLButtonElement>, date: string) {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const next = new Date(date + 'T12:00:00Z');
+    let offset: number;
+    switch (event.key) {
+      case 'ArrowLeft': offset = -1; break;
+      case 'ArrowRight': offset = 1; break;
+      case 'ArrowUp': offset = -7; break;
+      case 'ArrowDown': offset = 7; break;
+      case 'Home': offset = -next.getUTCDay(); break;
+      case 'End': offset = 6 - next.getUTCDay(); break;
+      default: return;
+    }
+    event.preventDefault();
+    next.setUTCDate(next.getUTCDate() + offset);
+    if (next.getUTCFullYear() < 1 || next.getUTCFullYear() > 9999) return;
+    const day = next.toISOString().slice(0, 10);
+    if ((min && day < min) || (max && day > max) || day === date) return;
+    pendingFocus.current = day;
+    setMonth(day.slice(0, 7));
+    setActiveDate(day);
+  }
+  useLayoutEffect(() => {
+    if (pendingFocus.current) {
+      grid.current?.querySelector<HTMLButtonElement>(`[data-date="${pendingFocus.current}"]`)?.focus();
+      pendingFocus.current = '';
+    }
+  }, [activeDate, month]);
   useEffect(() => {
     if (!open) return;
     function outside(event: PointerEvent) {
@@ -56,7 +89,9 @@ export default function DatePicker({ label, value, onChange, placeholder = 'Choo
   }}>
     <label htmlFor={triggerId}>{label}</label>
     <button type="button" ref={trigger} className={styles.trigger} id={triggerId} disabled={disabled} autoFocus={defaultOpen}
-      aria-label={label + ', ' + chosen} aria-expanded={open} aria-controls={uid + '-calendar'} onClick={() => { setMonth(openMonth); setOpen(!open); }}>
+      aria-label={label + ', ' + chosen} aria-expanded={open} aria-controls={uid + '-calendar'} onClick={() => {
+        setMonth(openMonth); setActiveDate(value || today); setOpen(!open);
+      }}>
       <DropdownDisplay label={chosen} />
     </button>
     {open && <div id={uid + '-calendar'} role="group" aria-label={label + ' calendar'} className={styles.panel}>
@@ -65,11 +100,13 @@ export default function DatePicker({ label, value, onChange, placeholder = 'Choo
         <strong aria-live="polite">{new Date(month + '-01T12:00:00Z').toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' })}</strong>
         <button type="button" aria-label="Next month" disabled={month >= (max?.slice(0, 7) || '9999-12')} onClick={() => setMonth(shiftMonth(month, 1))}>›</button>
       </div>
-      <div className={styles.grid}>
+      <div className={styles.grid} ref={grid}>
         {['Su','Mo','Tu','We','Th','Fr','Sa'].map(d => <span key={d} className={styles.weekday}>{d}</span>)}
         {Array.from({length: dates.firstWeekday}, (_, i) => <span key={'blank' + i} />)}
         {dates.days.map(date => <button type="button" key={date} className={styles.day}
           disabled={!!((min && date < min) || (max && date > max))}
+          data-date={date} tabIndex={date === tabDate ? 0 : -1}
+          onFocus={() => setActiveDate(date)} onKeyDown={event => moveFocus(event, date)}
           aria-label={formatDisplayDate(date) + (marked.has(date) && markerLabel ? ' · ' + markerLabel : '')}
           aria-pressed={date === value} aria-current={date === today ? 'date' : undefined}
           onClick={() => choose(date)}>{Number(date.slice(-2))}

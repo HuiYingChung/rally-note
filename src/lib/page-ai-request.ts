@@ -1,4 +1,7 @@
-// Page-open suggestions, concept lookups and briefs should only retry a failure on request.
+import { journalSessionIsOpen } from './journal-session';
+import { AI_CLIENT_WAIT_MS, aiRequestHeaders } from './ai-timing';
+
+// Keep the previous failure for callers that restore a page without requesting a retry.
 const previousFailures = new Map<string, string>();
 const storagePrefix = 'rally-note:ai-failure:';
 
@@ -8,6 +11,7 @@ function previousFailure(key: string) {
 }
 
 function rememberFailure(key: string, message?: string) {
+  if (!journalSessionIsOpen()) return;
   if (message) previousFailures.set(key, message);
   else previousFailures.delete(key);
   try {
@@ -17,6 +21,8 @@ function rememberFailure(key: string, message?: string) {
 }
 
 export async function requestPageAi<T>(path: string, input: object, signal: AbortSignal, retry = false): Promise<T> {
+  const startedAt = Date.now();
+  const deadline = AbortSignal.timeout(AI_CLIENT_WAIT_MS);
   const body = JSON.stringify(input);
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(path + '\n' + body));
   const key = storagePrefix + Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
@@ -26,7 +32,7 @@ export async function requestPageAi<T>(path: string, input: object, signal: Abor
   let rememberedMessage: string | undefined;
   try {
     const response = await fetch(path, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal,
+      method: 'POST', headers: aiRequestHeaders(startedAt), body, signal: AbortSignal.any([signal, deadline]),
     });
     const data = await response.json();
     if (!response.ok) {
@@ -39,6 +45,7 @@ export async function requestPageAi<T>(path: string, input: object, signal: Abor
     rememberFailure(key);
     return data;
   } catch (cause) {
+    if (deadline.aborted && !signal.aborted) throw new Error('The AI request timed out. You can try again.');
     if (!signal.aborted) rememberFailure(key, rememberedMessage ?? (cause instanceof Error ? cause.message : 'The request failed. Try again.'));
     throw cause;
   }

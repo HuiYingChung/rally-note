@@ -1,4 +1,5 @@
 import { getDB } from './db';
+import { journalWrite } from './journal-session';
 import { canCapture, captureErrors, captureNoteId, captureOriginal, LESSON_SELECTION_MESSAGE, type CaptureDraft } from './noteCapture';
 import { nowMs, TIMEZONE } from './clock';
 import { inferredNoteTopicIds } from './knowledge';
@@ -10,7 +11,7 @@ export class CaptureDraftChanged extends Error {}
 export async function commitCapturedNote(draft: CaptureDraft, withSummary: boolean): Promise<string> {
   const id = captureNoteId(draft.id);
   const db = await getDB();
-  const tx = db.transaction(['lessons', 'lessonNotes', 'workingState'], 'readwrite');
+  const tx = await journalWrite(db, ['lessons', 'lessonNotes', 'workingState']);
   const previous = await tx.objectStore('lessonNotes').get(id);
   if (previous) {
     await tx.done;

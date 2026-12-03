@@ -28,7 +28,7 @@ test('lesson identity and canonical source text survive date selection and summa
 test('commit validates the current lesson, assigns topic IDs, keeps manual notes unbounded and deduplicates retries', async t => {
   const db = require('../src/lib/db');
   const { commitCapturedNote } = require('../src/lib/captureStorage');
-  const stores = { lessons: new Map([[lesson.id, lesson]]), lessonNotes: new Map(), workingState: new Map() };
+  const stores = { appMeta: new Map(), lessons: new Map([[lesson.id, lesson]]), lessonNotes: new Map(), workingState: new Map() };
   t.mock.method(db, 'getDB', async () => ({ transaction: () => ({
     objectStore: name => ({ get: key => stores[name].get(key), put: row => stores[name].set(row.id, row), delete: key => stores[name].delete(key) }),
     done: Promise.resolve()
@@ -380,10 +380,13 @@ test('browser Back offers a dirty draft; refresh migrates a legacy transcript; d
       };
       useDraft = require(file).useNoteCaptureDraft;
     } finally { Module._load = actual; }
-    return { render() {
+    function DraftHarness() {
       counter = 0; queued = [];
-      const result = useDraft(() => { backRequests++; }); queued.forEach(f => cleanups.push(f())); return result;
-    }, unmount() { cleanups.forEach(f => f?.()); } };
+      const result = useDraft(() => { backRequests++; });
+      queued.forEach(f => cleanups.push(f()));
+      return result;
+    }
+    return { render: DraftHarness, unmount() { cleanups.forEach(f => f?.()); } };
   }
   let ui = mount(); ui.render(); await tick();
   let draft = ui.render(); const id = draft.data.current.id;
