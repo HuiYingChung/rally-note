@@ -1,6 +1,6 @@
 'use client';
 import { Suspense, useEffect, useRef, useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/AppNavigation';
 import { requestPageAi } from '@/lib/page-ai-request';
 import { useParams, usePathname, useSearchParams } from 'next/navigation';
 import { getAllLessons, getAllNotes, getAllQuestions } from '@/lib/db';
@@ -18,8 +18,7 @@ interface BriefData {
   questions: CoachQuestion[];
 }
 
-function Brief() {
-  const { lessonId } = useParams<{ lessonId: string }>();
+function Brief({ lessonId }: { lessonId: string }) {
   const path = usePathname();
   const params = useSearchParams();
   const current = path + (params.size ? '?' + params.toString() : '');
@@ -132,5 +131,6 @@ function Brief() {
 }
 
 export default function BriefPage() {
-  return <Suspense fallback={<p className="page-content">Loading…</p>}><Brief /></Suspense>;
+  const { lessonId } = useParams<{ lessonId: string }>();
+  return <Suspense fallback={<p className="page-content">Loading…</p>}><Brief key={lessonId} lessonId={lessonId} /></Suspense>;
 }

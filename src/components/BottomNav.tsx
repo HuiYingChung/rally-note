@@ -1,6 +1,5 @@
 'use client';
-import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import Link, { useNavigationPathname } from '@/components/AppNavigation';
 
 const tabs = [
   { href: '/calendar', label: 'Calendar', path: 'M4 6h16v14H4z M8 3v5m8-5v5M4 10h16' },
@@ -11,7 +10,7 @@ const tabs = [
 ];
 
 export default function BottomNav() {
-  const pathname = usePathname();
+  const pathname = useNavigationPathname();
 
   if (/^\/(?:notes\/new|questions\/new|lessons\/(?:new|[^/]+\/(?:cancel|reschedule)))\/?$/.test(pathname)) return null;
 

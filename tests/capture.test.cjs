@@ -141,7 +141,7 @@ function capturePage(initial, { fetcher, commit } = {}) {
   let effects = [];
   const TutorChat = () => null;
   const DatePicker = () => null;
-  const LessonCoachLocationFields = () => null;
+  const LessonEntryFields = () => null;
   const update = (patch, dirty = true) => { data.current = { ...data.current, ...patch, dirty: data.current.dirty || dirty }; };
   const React = {
     useState(defaultValue) {
@@ -157,7 +157,7 @@ function capturePage(initial, { fetcher, commit } = {}) {
   };
   const imports = {
     react: React, '@/components/DatePicker': DatePicker, '@/components/TutorChat': TutorChat,
-    '@/components/LessonCoachLocationFields': LessonCoachLocationFields,
+    '@/components/LessonEntryFields': LessonEntryFields,
     '@/components/useNoteCaptureDraft': { useNoteCaptureDraft: () => ({
       draft: data.current, data, update, writes: { current: Promise.resolve() }, leave: route => left.push(route), warning: '',
       discard: async route => left.push(route)
@@ -189,7 +189,7 @@ function capturePage(initial, { fetcher, commit } = {}) {
     assert.ok(item, name); return item.props.onClick();
   };
   const input = (id, value) => render().find(n => n.props.id === id).props.onChange({ target: { value } });
-  return { data, left, render, button, input, string, TutorChat, DatePicker, LessonCoachLocationFields, fetcher };
+  return { data, left, render, button, input, string, TutorChat, DatePicker, LessonEntryFields, fetcher };
 }
 
 test('unchecking a restored inline lesson keeps the note and date and closes the lesson fields', async () => {
@@ -201,7 +201,8 @@ test('unchecking a restored inline lesson keeps the note and date and closes the
   page.render(); await tick();
   const checkbox = () => page.render().find(node => node.type === 'input' && node.props.type === 'checkbox');
   assert.equal(checkbox().props.checked, true);
-  const lessonFields = () => page.render().find(node => node.type === page.LessonCoachLocationFields);
+  const lessonFields = () => page.render().find(node => node.type === page.LessonEntryFields);
+  assert.equal(lessonFields().props.time, '09:00');
   assert.equal(lessonFields().props.coach, 'Sam');
   assert.equal(lessonFields().props.location, 'South');
   checkbox().props.onChange({ target: { checked: false }, currentTarget: { checked: false } });
@@ -373,7 +374,7 @@ test('browser Back offers a dirty draft; refresh migrates a legacy transcript; d
         if (parent?.filename === file) {
           if (k === 'react') return React;
           if (k === '@/lib/db') return db;
-          if (k === 'next/navigation') return { useRouter: () => ({ replace: dest => replaced.push(dest) }) };
+          if (k === '@/components/AppNavigation') return { useAppRouter: () => ({ replace: dest => replaced.push(dest) }) };
         }
         return actual.call(this, k, parent, ...args);
       };

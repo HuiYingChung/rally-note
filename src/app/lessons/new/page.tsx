@@ -1,8 +1,8 @@
 'use client';
 import { Suspense, useState } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
-import Link from 'next/link';
-import LessonCoachLocationFields from '@/components/LessonCoachLocationFields';
+import { useSearchParams } from 'next/navigation';
+import Link, { useAppRouter } from '@/components/AppNavigation';
+import LessonEntryFields from '@/components/LessonEntryFields';
 import { saveLesson } from '@/lib/db';
 import type { Lesson } from '@/lib/types';
 import { lessonStartMs, now, TIMEZONE, todayLocal } from '@/lib/clock';
@@ -13,14 +13,16 @@ function uid() {
   return `lesson-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-function NewLessonForm() {
-  const router = useRouter();
+function NewLessonRoute() {
   const params = useSearchParams();
   const origin = safeReturn(params.get('from'), params.get('mode') === 'past' ? '/records' : '/calendar');
-  const [date, setDate] = useState(() => {
-    const preset = params.get('date') ?? '';
-    return isCalendarDate(preset) ? preset : todayLocal();
-  });
+  const preset = params.get('date') || '';
+  return <NewLessonForm key={JSON.stringify([origin, preset])} origin={origin} preset={preset} />;
+}
+
+function NewLessonForm({ origin, preset }: { origin: string; preset: string }) {
+  const router = useAppRouter();
+  const [date, setDate] = useState(() => isCalendarDate(preset) ? preset : todayLocal());
   const [time, setTime] = useState('');
   const [coach, setCoach] = useState('');
   const [location, setLocation] = useState('');
@@ -79,12 +81,7 @@ function NewLessonForm() {
           <input id="date" type="date" value={date} onChange={e => setDate(e.target.value)} aria-required="true" />
           {field('date')}
         </div>
-        <div className="form-group">
-          <label htmlFor="time">Time</label>
-          <input id="time" type="time" value={time} onChange={e => setTime(e.target.value)} aria-required="true" />
-          {field('time')}
-        </div>
-        <LessonCoachLocationFields coach={coach} location={location} onCoachChange={setCoach}
+        <LessonEntryFields time={time} onTimeChange={setTime} coach={coach} location={location} onCoachChange={setCoach}
           onLocationChange={setLocation} errors={errors} />
         <div className="form-group">
           <label htmlFor="planNotes">Plan notes (optional)</label>
@@ -103,5 +100,5 @@ function NewLessonForm() {
 }
 
 export default function NewLessonPage() {
-  return <Suspense fallback={<p className="page-content">Loading…</p>}><NewLessonForm /></Suspense>;
+  return <Suspense fallback={<p className="page-content">Loading…</p>}><NewLessonRoute /></Suspense>;
 }

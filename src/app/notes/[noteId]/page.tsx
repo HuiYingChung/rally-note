@@ -1,7 +1,7 @@
 'use client';
 import { Suspense, useEffect, useRef, useState } from 'react';
-import { useParams, useRouter, useSearchParams } from 'next/navigation';
-import Link from 'next/link';
+import { useParams, useSearchParams } from 'next/navigation';
+import Link, { useAppRouter } from '@/components/AppNavigation';
 import PilotWordmark from '@/components/PilotWordmark';
 import DeleteNoteButton from '@/components/DeleteNoteButton';
 import { getNote, getLesson, updateNote, getCancellationsByLesson } from '@/lib/db';
@@ -15,7 +15,7 @@ import { returnLabel } from '@/lib/navigation-label';
 import styles from '../note-layout.module.css';
 
 function NoteContent({ noteId }: { noteId: string }) {
-  const router = useRouter();
+  const router = useAppRouter();
   const params = useSearchParams();
   const legacyTopic = learningTopics.find(topic => topic.id === params.get('fromTopic'))?.id;
   const back = safeReturn(params.get('from'), legacyTopic ? '/topics/' + encodeURIComponent(legacyTopic) : '/notes');

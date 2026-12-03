@@ -1,7 +1,7 @@
 'use client';
 import { Suspense, useEffect, useState } from 'react';
-import Link from 'next/link';
-import { useParams, useRouter, useSearchParams } from 'next/navigation';
+import Link, { useAppRouter } from '@/components/AppNavigation';
+import { useParams, useSearchParams } from 'next/navigation';
 import DeleteLessonButton from '@/components/DeleteLessonButton';
 import { getLesson, getNotesByLesson, getCancellationsByLesson } from '@/lib/db';
 import type { Lesson, LessonNote, Cancellation } from '@/lib/types';
@@ -11,9 +11,8 @@ import { returnLabel } from '@/lib/navigation-label';
 import { useLessonClock } from '@/lib/useLessonClock';
 import { answerPreviews, getSavedAnswerLinks, notePreview } from '@/lib/question-store';
 
-function LessonDetail() {
-  const router = useRouter();
-  const { lessonId } = useParams<{ lessonId: string }>();
+function LessonDetail({ lessonId }: { lessonId: string }) {
+  const router = useAppRouter();
   const parent = safeReturn(useSearchParams().get('from'), '/records');
   const recordUrl = withReturn('/lessons/' + encodeURIComponent(lessonId), parent);
   const backLabel = returnLabel(parent);
@@ -130,5 +129,6 @@ function LessonDetail() {
 }
 
 export default function LessonDetailPage() {
-  return <Suspense fallback={<p className="page-content">Loading…</p>}><LessonDetail /></Suspense>;
+  const { lessonId } = useParams<{ lessonId: string }>();
+  return <Suspense fallback={<p className="page-content">Loading…</p>}><LessonDetail key={lessonId} lessonId={lessonId} /></Suspense>;
 }

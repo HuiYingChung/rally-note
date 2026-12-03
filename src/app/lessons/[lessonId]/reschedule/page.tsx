@@ -1,8 +1,8 @@
 'use client';
 import { Suspense, useEffect, useState } from 'react';
-import { useRouter, useParams, useSearchParams } from 'next/navigation';
-import Link from 'next/link';
-import LessonCoachLocationFields from '@/components/LessonCoachLocationFields';
+import { useParams, useSearchParams } from 'next/navigation';
+import Link, { useAppRouter } from '@/components/AppNavigation';
+import LessonEntryFields from '@/components/LessonEntryFields';
 import { getLesson } from '@/lib/db';
 import type { Lesson } from '@/lib/types';
 import { effectiveLessonStatus, lessonStartMs, formatDisplayDate, formatDisplayTime } from '@/lib/clock';
@@ -10,9 +10,8 @@ import { rescheduleLesson } from '@/lib/lesson-updates';
 import { safeReturn } from '@/lib/navigation';
 import { useLessonClock } from '@/lib/useLessonClock';
 
-function RescheduleForm() {
-  const { lessonId } = useParams<{ lessonId: string }>();
-  const router = useRouter();
+function RescheduleForm({ lessonId }: { lessonId: string }) {
+  const router = useAppRouter();
   const recordUrl = safeReturn(useSearchParams().get('from'), '/lessons/' + encodeURIComponent(lessonId));
   const at = useLessonClock();
   const [lesson, setLesson] = useState<Lesson | null>(null);
@@ -95,12 +94,7 @@ function RescheduleForm() {
           <input id="date" type="date" value={date} onChange={e => setDate(e.target.value)} />
           {field('date')}
         </div>
-        <div className="form-group">
-          <label htmlFor="time">Time</label>
-          <input id="time" type="time" value={time} onChange={e => setTime(e.target.value)} />
-          {field('time')}
-        </div>
-        <LessonCoachLocationFields coach={coach} location={location} onCoachChange={setCoach}
+        <LessonEntryFields time={time} onTimeChange={setTime} coach={coach} location={location} onCoachChange={setCoach}
           onLocationChange={setLocation} errors={errors} />
         <div className="form-group">
           <label htmlFor="planNotes">Plan notes (optional)</label>
@@ -117,5 +111,6 @@ function RescheduleForm() {
 }
 
 export default function ReschedulePage() {
-  return <Suspense fallback={<p className="page-content">Loading…</p>}><RescheduleForm /></Suspense>;
+  const { lessonId } = useParams<{ lessonId: string }>();
+  return <Suspense fallback={<p className="page-content">Loading…</p>}><RescheduleForm key={lessonId} lessonId={lessonId} /></Suspense>;
 }

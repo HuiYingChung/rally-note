@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import Link from '@/components/AppNavigation';
 import type { CalendarDay } from '@/lib/lesson-calendar';
 import { effectiveLessonStatus, formatDisplayTime, toLocalTime } from '@/lib/clock';
 import { withReturn } from '@/lib/navigation';

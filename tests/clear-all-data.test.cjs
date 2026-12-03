@@ -40,12 +40,13 @@ test('clearing removes journal and session data atomically, retains teaching car
   await seedIfNeeded();
   await saveLessonFavorites('coaches', ['Favorite Coach']);
   await saveLessonFavorites('locations', ['Favorite Court']);
+  await saveLessonFavorites('times', ['07:30']);
   const cards = structuredClone(db.state.teachingCards);
   db.state.teachingCards.set('custom-card',{id:'custom-card',title:'Private practice idea'});
   db.state.workingState.set(capture,{id:capture});
   db.state.cancellations.set('cancel',{id:'cancel'});
   await clearAllData();
-  assert.deepEqual(await getLessonFavorites(), { coaches: [], locations: [] });
+  assert.deepEqual(await getLessonFavorites(), { coaches: [], locations: [], times: [] });
   assert.ok(stores.every(name => db.state[name].size === 0));
   assert.deepEqual(db.state.teachingCards,cards);
   const revision = db.state.appMeta.get(journalResetKey).revision;
@@ -98,6 +99,7 @@ test('a failed clear keeps all records and drafts intact so the operation can be
   const {db,sessionStorage} = setup(t);
   await seedIfNeeded();
   await saveLessonFavorites('locations', ['My Court']);
+  await saveLessonFavorites('times', ['21:15']);
   const before=structuredClone(db.state);
   db.failWrite='coachQuestions';
   await assert.rejects(clearAllData(),/Write failed/);

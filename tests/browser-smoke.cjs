@@ -10,6 +10,8 @@ const { spawn } = require('node:child_process');
 const { once } = require('node:events');
 const { setTimeout: delay } = require('node:timers/promises');
 const { runJournalSearchCases } = require('./journal-search-browser.cjs');
+const { runJournalLayoutCases } = require('./journal-layout-browser.cjs');
+const { runNavigationCases } = require('./navigation-browser.cjs');
 
 async function chromePath() {
   const candidates = [process.env.CHROME_PATH, process.env.PROGRAMFILES && path.join(process.env.PROGRAMFILES, 'Google/Chrome/Application/chrome.exe'),
@@ -178,6 +180,35 @@ async function checkLessonChoice(p, { choices = false, fields = false, selected 
   }, choices, fields, selected);
 }
 
+async function enterSuggestedName(p, selector, favorite, suffix = '') {
+  await p.wait(sel => {
+    const field = document.querySelector(sel);
+    return field?.type === 'text' && !field.readOnly && !field.disabled &&
+      field.closest('.form-group').querySelectorAll('input, select').length === 1 &&
+      field.getAttribute('role') === 'combobox' && !field.list;
+  }, selector);
+  await p.evaluate(sel => document.querySelector(sel).closest('.form-group').querySelector('button').click(), selector);
+  await p.wait((sel, name) => {
+    const field = document.querySelector(sel);
+    const menu = document.getElementById(field.getAttribute('aria-controls'));
+    const option = [...menu.querySelectorAll('[role="option"]')].find(item => item.textContent === name);
+    if (!option?.getClientRects().length) return false;
+    option.click();
+    return true;
+  }, selector, favorite);
+  await p.wait((sel, name) => document.activeElement === document.querySelector(sel) &&
+    document.activeElement.value === name && document.activeElement.getAttribute('aria-expanded') === 'false', selector, favorite);
+  if (suffix) await p.call('Input.insertText', { text: suffix });
+  await p.wait((sel, text) => document.activeElement === document.querySelector(sel) &&
+    document.activeElement.value === text, selector, favorite + suffix);
+}
+
+async function chooseFavoriteTime(p, selector) {
+  await p.click('Use saved times');
+  await p.click('10:15 AM');
+  await p.wait(sel => document.querySelector(sel)?.value === '10:15', selector);
+}
+
 async function checkQuestionForm(p, contextual) {
   await p.wait(withSource => {
     const field = document.querySelector('textarea[aria-label="My question"]');
@@ -278,6 +309,15 @@ async function scenarios(p) {
   scheduled.setUTCDate(scheduled.getUTCDate() + 14);
   const scheduledDate = scheduled.toISOString().slice(0, 10);
   const recordsUrl = '/records?date=' + scheduledDate + '&status=scheduled';
+  await p.go('/settings');
+  for (const [label, plural, value] of [
+    ['Coach', 'coaches', 'League coach'], ['Location', 'locations', 'Smoke court'], ['Time', 'times', '10:15'],
+  ]) {
+    await p.click('Add ' + label.toLowerCase());
+    await p.field('input[aria-label="' + label + ' 1"]', value);
+    await p.click('Save ' + plural);
+    await p.shows('Favorite ' + plural + ' saved.');
+  }
   await p.go(recordsUrl);
   await p.click('Add a Lesson');
   await p.wait(() => document.querySelector('main > h1:first-child')?.textContent === 'Add a Lesson');
@@ -287,9 +327,9 @@ async function scenarios(p) {
   await p.shows('No notes or lessons for this date');
   await p.click('Add a Lesson');
   await p.wait(day => document.querySelector('#date')?.value === day, scheduledDate);
-  await p.field('#time', '10:15');
-  await p.field('#coach', 'Smoke coach');
-  await p.field('#location', 'Smoke court');
+  await chooseFavoriteTime(p, '#time');
+  await enterSuggestedName(p, '#coach', 'League coach', ' visiting');
+  await enterSuggestedName(p, '#location', 'Smoke court');
   await p.click('Save lesson');
   await p.wait(path => location.pathname + location.search === path, '/calendar?date=' + scheduledDate);
   await p.wait(() => {
@@ -301,6 +341,17 @@ async function scenarios(p) {
   await p.wait(() => location.pathname.startsWith('/lessons/') && location.pathname !== '/lessons/new');
   const futureRecord = await p.href();
   const lessonId = new URL(futureRecord, 'http://localhost').pathname.split('/').pop();
+  await p.click('Reschedule');
+  await p.wait(() => document.querySelector('#coach')?.value === 'League coach visiting' &&
+    document.querySelector('#location')?.value === 'Smoke court');
+  await chooseFavoriteTime(p, '#time');
+  await p.field('#time', '11:45');
+  await enterSuggestedName(p, '#location', 'Smoke court', ' annex');
+  await p.click('Save changes');
+  await p.shows('11:45 AM');
+  await p.shows('League coach visiting');
+  await p.shows('Smoke court annex');
+  console.log('PASS favorites use one editable coach and location field; suggested, edited and custom values persist through rescheduling');
   const wording = 'Which brand of socks should I buy?';
   await p.go(source);
   await p.click('Find related concepts');
@@ -441,7 +492,10 @@ async function dateNotesAndAnswers(p) {
   await checkLessonChoice(p);
   await p.click('Tie to a lesson');
   await checkLessonChoice(p, { fields: true });
+  await chooseFavoriteTime(p, '#inline-lesson-time');
   await p.field('#inline-lesson-time', '14:00');
+  await enterSuggestedName(p, '#inline-lesson-coach', 'League coach');
+  await enterSuggestedName(p, '#inline-lesson-location', 'Smoke court');
   await p.field('#inline-lesson-coach', 'Coach Lee');
   await p.field('#inline-lesson-location', 'West Gym');
   assert.equal(await p.evaluate(() => document.querySelector('#capture-text').value), linkedText);
@@ -1200,6 +1254,8 @@ async function main() {
     page = await pageDriver(tab.webSocketDebuggerUrl, base.origin);
     try {
       if (process.argv.includes('--search')) await runJournalSearchCases(page);
+      else if (process.argv.includes('--layout')) await runJournalLayoutCases(page);
+      else if (process.argv.includes('--navigation')) await runNavigationCases(page);
       else if (process.argv.includes('--quota')) await manualSaveAtLimit(page);
       else {
         await scenarios(page);

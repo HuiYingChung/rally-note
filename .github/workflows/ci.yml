@@ -59,3 +59,5 @@ jobs:
           curl --fail --silent --show-error --retry 20 --retry-delay 1 --retry-connrefused \
             --output /dev/null http://127.0.0.1:3210/calendar
           node tests/browser-smoke.cjs http://127.0.0.1:3210
+          node tests/browser-smoke.cjs http://127.0.0.1:3210 --layout
+          node tests/browser-smoke.cjs http://127.0.0.1:3210 --navigation

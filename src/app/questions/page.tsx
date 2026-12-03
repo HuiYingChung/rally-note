@@ -1,6 +1,6 @@
 'use client';
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/AppNavigation';
 import { useSearchParams } from 'next/navigation';
 import { changeQuestion, listQuestionsForNote, undoQuestionChange, type QuestionUndo } from '@/lib/question-store';
 import { formatDisplayDate, formatDisplayTime } from '@/lib/clock';
@@ -18,9 +18,13 @@ function storeUndo(undo: QuestionUndo | null) {
   } catch { /* The current page still supports Undo without browser storage. */ }
 }
 
-function QuestionsContent() {
+function QuestionsRoute() {
+  const scope = useSearchParams().get('sourceNoteId') || undefined;
+  return <QuestionsContent key={scope || ''} scope={scope} />;
+}
+
+function QuestionsContent({ scope }: { scope?: string }) {
   const params = useSearchParams();
-  const scope = params.get('sourceNoteId') || undefined;
   const from = safeReturn(params.get('from'), scope ? '/notes/' + encodeURIComponent(scope) : '/questions');
   const current = '/questions' + (params.size ? '?' + params.toString() : '');
   const [rows, setRows] = useState<QuestionRow[]>([]);
@@ -148,5 +152,5 @@ function QuestionsContent() {
 }
 
 export default function QuestionsPage() {
-  return <Suspense fallback={<main className="page-content">Loading…</main>}><QuestionsContent /></Suspense>;
+  return <Suspense fallback={<main className="page-content">Loading…</main>}><QuestionsRoute /></Suspense>;
 }

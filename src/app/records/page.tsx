@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState, Suspense } from 'react';
-import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
+import Link from '@/components/AppNavigation';
+import { useSearchParams } from 'next/navigation';
 import { getAllLessons } from '@/lib/db';
 import type { Lesson } from '@/lib/types';
 import { effectiveLessonStatus, formatDisplayDate, formatDisplayTime } from '@/lib/clock';
@@ -20,7 +20,6 @@ const STATUS_OPTIONS = [
 
 function RecordsContent() {
   const search = useSearchParams();
-  const router = useRouter();
   const at = useLessonClock();
   const dateFilter = validDateFilter(search.get('date'));
   const statusFilter = validStatusFilter(search.get('status'));
@@ -74,12 +73,12 @@ function RecordsContent() {
         <div className="form-group">
           <label htmlFor="dateFilter">Date range</label>
           <WrappingSelect id="dateFilter" value={specificDate ? '' : dateFilter} options={recordDateOptions}
-            onChange={date => router.replace(recordsUrl(date, statusFilter), {scroll: false})} />
+            onChange={date => window.history.replaceState(null, '', recordsUrl(date, statusFilter))} />
         </div>
         <div className="form-group">
           <label htmlFor="statusFilter">Status</label>
           <WrappingSelect id="statusFilter" value={statusFilter} options={STATUS_OPTIONS}
-            onChange={status => router.replace(recordsUrl(dateFilter, status), {scroll: false})} />
+            onChange={status => window.history.replaceState(null, '', recordsUrl(dateFilter, status))} />
         </div>
       </div>
 
