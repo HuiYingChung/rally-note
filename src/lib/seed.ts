@@ -157,6 +157,7 @@ function referenceData(now: number) {
 }
 
 const marker = 'phase1-seed-v2';
+const sampleRestoreMarker = 'restored-sample-data';
 const cancellationMarker = 'legacy-cancellation-assignments-v1';
 const libraryMarker = 'phase3-reviewed-teaching-cards-v2';
 
@@ -166,16 +167,31 @@ function startSeedTransaction(db: Awaited<ReturnType<typeof getDB>>) {
 
 type SeedTransaction = ReturnType<typeof startSeedTransaction>;
 
-async function installReferenceData(tx: SeedTransaction) {
-  const now = Date.now();
-  const data = referenceData(now);
+async function addSampleRecords(tx: SeedTransaction, data: ReturnType<typeof referenceData>, anchorDate: string, lessonsOnly = false) {
   const lessons = tx.objectStore('lessons');
   const notes = tx.objectStore('lessonNotes');
   const questions = tx.objectStore('coachQuestions');
   const links = tx.objectStore('noteQuestionLinks');
-  const existingLessons = await lessons.getAll();
+  for (const { dayOffset, ...lesson } of data.lessons) {
+    if (await lessons.getKey(lesson.id)) continue;
+    // Shift the date on the calendar, including across daylight-saving changes.
+    const day = new Date(anchorDate + 'T00:00:00Z');
+    day.setUTCDate(day.getUTCDate() + dayOffset);
+    await lessons.add({ ...lesson, date: day.toISOString().slice(0, 10) });
+  }
+  if (lessonsOnly) return;
+  for (const note of data.notes) if (!await notes.getKey(note.id)) await notes.add(note);
+  for (const q of data.questions) if (!await questions.getKey(q.id)) await questions.add(q);
+  for (const link of data.links) if (!await links.getKey([link.noteId, link.questionId])) await links.add(link);
+}
+
+async function installReferenceData(tx: SeedTransaction) {
+  const now = Date.now();
+  const data = referenceData(now);
+  const notes = tx.objectStore('lessonNotes');
+  const existingLessons = await tx.objectStore('lessons').getAll();
   const existingNotes = await notes.getAll();
-  const existingQuestions = await questions.getAll();
+  const existingQuestions = await tx.objectStore('coachQuestions').getAll();
   // V1 may have lost its localStorage flag. User-deleted notes must stay deleted.
   const hasSeedLesson = existingLessons.some(l => data.lessons.some(f => f.id === l.id));
   const established = hasSeedLesson ||
@@ -183,23 +199,47 @@ async function installReferenceData(tx: SeedTransaction) {
     existingQuestions.some(q => data.questions.some(f => f.id === q.id));
   // A partial V1 journal can still reference a missing original lesson. Restore its historical date.
   const anchorDate = established ? '2026-11-18' : toLocalDate(new Date(now));
-  for (const { dayOffset, ...lesson } of data.lessons) {
-    if (existingLessons.some(l => l.id === lesson.id)) continue;
-    // Shift the date on the calendar, including across daylight-saving changes.
-    const day = new Date(anchorDate + 'T00:00:00Z');
-    day.setUTCDate(day.getUTCDate() + dayOffset);
-    await lessons.add({ ...lesson, date: day.toISOString().slice(0, 10) });
-  }
-  if (!established) {
-    for (const note of data.notes) if (!await notes.get(note.id)) await notes.add(note);
-    for (const q of data.questions) if (!await questions.get(q.id)) await questions.add(q);
-    for (const link of data.links) if (!await links.get([link.noteId, link.questionId])) await links.add(link);
-  }
+  await addSampleRecords(tx, data, anchorDate, established);
   for (const note of existingNotes) {
     if (note.kind === 'regular' && !note.topicIds?.length) {
       const topicIds = inferredNoteTopicIds(note);
       if (topicIds.length) await notes.put({ ...note, topicIds });
     }
+  }
+}
+
+async function availableRestoreRevision(meta: { get(key: string): Promise<{ revision?: string } | undefined> }) {
+  const [reset, restored] = await Promise.all([meta.get(journalResetKey), meta.get(sampleRestoreMarker)]);
+  return reset?.revision && restored?.revision !== reset.revision ? reset.revision : undefined;
+}
+
+export async function canRestoreSampleData(): Promise<boolean> {
+  const db = await getDB();
+  const tx = db.transaction('appMeta');
+  const revision = await availableRestoreRevision(tx.store);
+  await tx.done;
+  return !!revision;
+}
+
+/** Only an explicit clear enables one restore, including for journals cleared in older versions. */
+export async function restoreSampleData(): Promise<boolean> {
+  const tx = startSeedTransaction(await getDB());
+  try {
+    const meta = tx.objectStore('appMeta');
+    const revision = await availableRestoreRevision(meta);
+    if (!revision) {
+      await tx.done;
+      return false;
+    }
+    const now = Date.now();
+    await addSampleRecords(tx, referenceData(now), toLocalDate(new Date(now)));
+    await meta.put({ id: sampleRestoreMarker, revision });
+    await tx.done;
+    return true;
+  } catch (error) {
+    try { tx.abort(); } catch { /* already closed */ }
+    await tx.done.catch(() => {});
+    throw error;
   }
 }
 

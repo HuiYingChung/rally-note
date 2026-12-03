@@ -6,6 +6,7 @@
 .actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
 .rows + .actions, .list p { margin-top: .65rem; }
 .clear { margin-top: 2rem; border-top: 1px solid var(--court); padding-top: .6rem; }
+.dataActions { display: flex; align-items: center; flex-wrap: wrap; gap: .25rem 1rem; }
 @media (max-width: 23rem) {
   .actions { grid-template-columns: 1fr; }
 }

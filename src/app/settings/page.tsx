@@ -6,6 +6,7 @@ import { Suspense, useEffect, useRef, useState } from 'react';
 import DeleteItemButton from '@/components/DeleteItemButton';
 import { clearAllData } from '@/lib/clear-all-data';
 import { getLessonFavorites, maxLessonFavorites, saveLessonFavorites, type LessonFavorites } from '@/lib/lesson-favorites';
+import { canRestoreSampleData, restoreSampleData } from '@/lib/seed';
 import { safeReturn } from '@/lib/navigation';
 import styles from './settings.module.css';
 
@@ -94,13 +95,39 @@ function Settings() {
   const [favorites, setFavorites] = useState<LessonFavorites>();
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [canRestore, setCanRestore] = useState(false);
+  const [sampleStatus, setSampleStatus] = useState<'idle' | 'adding' | 'added' | 'present' | 'error'>('idle');
+  const [clearing, setClearing] = useState(false);
+
+  async function addSamples() {
+    setSampleStatus('adding');
+    try {
+      setSampleStatus(await restoreSampleData() ? 'added' : 'present');
+      setCanRestore(false);
+    } catch {
+      setSampleStatus('error');
+    }
+  }
 
   useEffect(() => {
     let active = true;
     setFailed(false);
-    getLessonFavorites().then(values => { if (active) setFavorites(values); })
-      .catch(() => { if (active) setFailed(true); });
-    return () => { active = false; };
+    Promise.all([getLessonFavorites(), canRestoreSampleData()]).then(([values, eligible]) => {
+      if (active) {
+        setFavorites(values);
+        setCanRestore(eligible);
+      }
+    }).catch(() => { if (active) setFailed(true); });
+    // Another tab may have already restored this batch of samples.
+    function refreshEligibility() {
+      canRestoreSampleData().then(eligible => { if (active) setCanRestore(eligible); })
+        .catch(() => { /* Retry when Settings regains focus. */ });
+    }
+    window.addEventListener('focus', refreshEligibility);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', refreshEligibility);
+    };
   }, [attempt]);
 
   return <main className="page-content">
@@ -112,16 +139,31 @@ function Settings() {
       <FavoriteList list="locations" initial={favorites.locations} />
       <FavoriteList list="times" initial={favorites.times} />
     </> : failed ? <>
-      <p role="alert">Could not load your favorites.</p>
+      <p role="alert">Could not load your settings.</p>
       <button className="btn-link" onClick={() => setAttempt(n => n + 1)}>Try again</button>
     </> : <p role="status">Loading favorites…</p>}
     <div className={styles.clear}>
-      <DeleteItemButton label="Clear all data" text="Clear all data" title="Clear all data?"
-        confirmation="This permanently deletes all RallyNote lessons, notes, questions, answers, drafts, cancellation history, and favorite coaches, locations and times in this browser."
-        onDelete={async () => {
-          await clearAllData();
-          window.location.replace('/calendar?cleared=1');
-        }} />
+      <div className={styles.dataActions}>
+        <DeleteItemButton label="Clear all data" text="Clear all data" title="Clear all data?" disabled={sampleStatus === 'adding' || clearing}
+          confirmation="This permanently deletes all RallyNote lessons, notes, questions, answers, drafts, cancellation history, and favorite coaches, locations and times in this browser."
+          onDelete={async () => {
+            setClearing(true);
+            setSampleStatus('idle');
+            try {
+              await clearAllData();
+              window.location.replace('/calendar?cleared=1');
+            } catch (error) {
+              setClearing(false);
+              throw error;
+            }
+          }} />
+        {canRestore && <button type="button" className="clear-data-link" disabled={clearing || sampleStatus === 'adding'} onClick={addSamples}>
+          {sampleStatus === 'adding' ? 'Adding sample data…' : 'Use sample data'}
+        </button>}
+      </div>
+      {sampleStatus === 'added' && <p role="status">Sample data added.</p>}
+      {sampleStatus === 'present' && <p role="status">Sample data is already available.</p>}
+      {sampleStatus === 'error' && <p className="field-error" role="alert">Could not add the sample data. Try again.</p>}
     </div>
   </main>;
 }
