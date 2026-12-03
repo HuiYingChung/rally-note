@@ -2,7 +2,7 @@
 
 [Try the live prototype](https://badminton-rally-note.vercel.app/calendar)
 
-I built RallyNote because it’s easy to forget a coach’s feedback between badminton lessons. The journal gives players a place to reflect after class and decide what to take back onto the court.
+I built RallyNote to bring badminton players’ lesson schedules and practice notes together. Players can track completed lessons, manage upcoming sessions, and revisit their coach’s feedback to decide what to practice next.
 
 ## How IBM watsonx.ai supports active learning
 
