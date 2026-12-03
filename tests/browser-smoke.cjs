@@ -234,24 +234,45 @@ async function checkQuestionForm(p, contextual) {
 
 async function readQuestionExample(p) {
   return p.wait(() => {
-    const example = document.querySelector('#coach-suggestion');
     const field = document.querySelector('#coach-wording');
-    if (field?.value !== '' || !example?.getClientRects().length || getComputedStyle(example).fontStyle !== 'italic' ||
-        getComputedStyle(example).color === getComputedStyle(field).color) return false;
-    return example.innerText.startsWith('e.g. ') && example.innerText.slice(5);
+    if (!field?.matches(':placeholder-shown') || field.value || document.activeElement === field) return false;
+    const hint = getComputedStyle(field, '::placeholder');
+    if (Number(hint.opacity) === 0 || hint.fontStyle !== 'italic' || hint.color === getComputedStyle(field).color) return false;
+    const hasExampleAction = [...field.form.querySelectorAll('button, a, [role="button"]')].some(el =>
+      /use example/i.test(el.textContent + ' ' + (el.getAttribute('aria-label') || '')));
+    if (hasExampleAction) return false;
+    return field.placeholder.startsWith('e.g. ') && field.placeholder.slice(5);
   });
 }
 
-async function useQuestionExample(p, keyboard) {
-  const wording = await readQuestionExample(p);
-  if (keyboard) {
-    await p.evaluate(() => document.querySelector('#coach-wording').focus());
-    await p.press('Tab', 9);
+async function checkQuestionFocus(p, wording = '') {
+  await p.wait(expected => {
+    const field = document.querySelector('#coach-wording');
+    return field && document.activeElement === field && field.value === expected &&
+      (expected !== '' || Number(getComputedStyle(field, '::placeholder').opacity) === 0);
+  }, wording);
+}
+
+async function pointAtQuestion(p, touch = false) {
+  const point = await p.evaluate(() => {
+    const field = document.querySelector('#coach-wording');
+    field.scrollIntoView({ block: 'center' });
+    const box = field.getBoundingClientRect();
+    return { x: box.x + 30, y: box.y + 23 };
+  });
+  if (touch) {
+    await p.call('Emulation.setTouchEmulationEnabled', { enabled: true });
+    try {
+      await p.call('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+      await p.call('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    } finally {
+      await p.call('Emulation.setTouchEmulationEnabled', { enabled: false });
+    }
   } else {
-    await p.evaluate(() => document.querySelector('#coach-suggestion').click());
+    for (const type of ['mousePressed', 'mouseReleased']) {
+      await p.call('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 });
+    }
   }
-  await p.wait(text => document.querySelector('#coach-wording')?.value === text && !document.querySelector('#coach-suggestion'), wording);
-  return wording;
 }
 
 async function scenarios(p) {
@@ -372,11 +393,17 @@ async function scenarios(p) {
   await p.click('Find related concepts');
   await p.click('Add a question');
   await checkQuestionForm(p, true);
-  await readQuestionExample(p);
+  const contextualExample = await readQuestionExample(p);
+  await p.evaluate(() => document.querySelector('main .back-link').focus());
+  await p.press('Tab', 9);
+  await checkQuestionFocus(p);
+  await p.press('Tab', 9);
+  assert.equal(await readQuestionExample(p), contextualExample);
   await p.click('Save question');
   await p.shows('Enter your question.');
-  await useQuestionExample(p, true);
-  await p.field('#coach-wording', wording);
+  await checkQuestionFocus(p);
+  await p.call('Input.insertText', { text: wording });
+  await checkQuestionFocus(p, wording);
   await p.field('#target-lesson', lessonId);
   await p.click('Save question');
   await p.shows(wording);
@@ -403,28 +430,37 @@ async function scenarios(p) {
   await p.click('Undo');
   await waitForSwitch('resolved');
   await p.wait(w => [...document.querySelectorAll('article')].filter(row => row.innerText.includes(w)).length === 1, wording);
-  console.log('PASS contextual question, editable keyboard example, save to the selected lesson, resolve, remove and Undo');
+  console.log('PASS contextual question hides its hint on keyboard focus, leaves the field empty through Tab and saves typed wording to the selected lesson');
 
   await p.click('Add a question');
   await checkQuestionForm(p, false);
-  await readQuestionExample(p);
+  const personalExample = await readQuestionExample(p);
+  await pointAtQuestion(p, true);
+  await checkQuestionFocus(p);
   await p.click('Save question');
   await p.shows('Enter your question.');
-  const personalExample = await useQuestionExample(p, false);
-  await p.field('#coach-wording', 'A question that I will discard.');
+  await checkQuestionFocus(p);
+  await p.call('Input.insertText', { text: 'A question that I will discard.' });
   await p.go(await p.href());
   await p.wait(() => document.querySelector('#coach-wording')?.value === 'A question that I will discard.');
+  await pointAtQuestion(p);
+  await checkQuestionFocus(p, 'A question that I will discard.');
   await p.field('#coach-wording', '');
+  await checkQuestionFocus(p);
+  await p.press('Tab', 9);
   assert.equal(await readQuestionExample(p), personalExample);
   await p.click('Cancel');
   await p.wait(() => location.pathname === '/questions' && document.querySelector('h1')?.innerText === 'My Questions');
   assert.equal(await p.evaluate(() => document.body.innerText.includes('A question that I will discard.')), false);
   await p.click('Add a question');
   await checkQuestionForm(p, false);
-  assert.equal(await useQuestionExample(p, true), personalExample);
+  assert.equal(await readQuestionExample(p), personalExample);
+  await pointAtQuestion(p);
+  await checkQuestionFocus(p);
+  await p.call('Input.insertText', { text: personalExample });
   await p.click('Save question');
   await p.wait(text => [...document.querySelectorAll('article h3')].some(h => h.innerText === text), personalExample);
-  console.log('PASS standalone questions show the example, accept it by click or Tab, discard on Cancel and save the wording without its display prefix');
+  console.log('PASS standalone question hides its hint on tap and click, preserves typed drafts on refocus, and saves manually typed wording even if it matches the example');
 
   await p.go(futureRecord);
   await p.click('Cancel lesson');
@@ -803,10 +839,16 @@ async function teachingCardsFromMixedLanguageNotes(p) {
   assert.equal(await p.evaluate(() => document.querySelector('main a[target="_blank"]')?.href), rotation.reference);
   await p.click('Back to My Question');
   await p.wait(value => document.querySelector('#coach-wording')?.value === value, englishQuestion);
+  await pointAtQuestion(p);
+  await checkQuestionFocus(p, englishQuestion);
   await p.click('Cancel');
   assert.deepEqual(await readCard(), rotation);
   await p.click('Add a question');
-  assert.equal(await useQuestionExample(p, false), englishQuestion);
+  assert.equal(await readQuestionExample(p), englishQuestion);
+  await pointAtQuestion(p);
+  await checkQuestionFocus(p);
+  await p.call('Input.insertText', { text: englishQuestion });
+  await checkQuestionFocus(p, englishQuestion);
   await p.go(formPath);
   await p.wait(value => document.querySelector('#coach-wording')?.value === value, englishQuestion);
   await p.field('#target-lesson', '');
@@ -823,12 +865,17 @@ async function teachingCardsFromMixedLanguageNotes(p) {
   await p.go('/questions/new?sourceNoteId=' + sourceId);
   await p.wait(text => document.querySelector('#coach-wording')?.value === text, noteDraft);
   assert.equal(suggestionCalls(), beforeRestore);
+  await pointAtQuestion(p);
+  await checkQuestionFocus(p, noteDraft);
   await p.field('#coach-wording', '');
+  await p.wait(() => document.querySelector('#coach-wording')?.placeholder.startsWith('e.g. '));
+  await checkQuestionFocus(p);
+  await p.press('Tab', 9);
   await readQuestionExample(p);
   await p.click('Cancel');
   await p.shows('Doubles defence. I kept drifting behind my partner');
   assert.ok(!p.apiRequests.includes('/api/knowledge/check'));
-  console.log('PASS card examples stay outside the field; old prefills become hints, typed and checked drafts survive, and an accepted example survives reload and saves verbatim');
+  console.log('PASS card hints stay outside the question value, and manually typed matching wording survives reload and saves verbatim');
 }
 
 async function chatTutor(p) {

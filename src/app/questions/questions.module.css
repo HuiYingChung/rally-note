@@ -82,23 +82,12 @@
 .feedback button { min-height: 2.75rem; padding: .4rem; text-decoration: underline; font-weight: 700; }
 .feedback button:focus-visible { outline-color: var(--paper); }
 
-.inputWrap { display: grid; }
-.inputWrap textarea, .suggestion { grid-area: 1 / 1; }
-.inputWrap textarea { min-height: 7rem; }
-.suggestion {
-  align-self: start;
-  justify-self: start;
-  min-width: 0;
-  margin: .75rem .95rem;
-  padding: 0;
-  background: transparent;
+.wording { min-height: 7rem; }
+.wording::placeholder {
   color: #65736b;
-  font: inherit;
   font-style: italic;
-  text-align: left;
-  overflow-wrap: anywhere;
-  cursor: pointer;
 }
+.wording:focus::placeholder { opacity: 0; }
 
 .questionContext {
   padding: 1rem 1.15rem;
