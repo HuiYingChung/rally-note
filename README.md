@@ -16,7 +16,7 @@ I developed user stories, mapped flows, and turned mobile wireframes into a [Fig
 
 ## Technical overview
 
-**Run locally** with Node.js 22.13 or later. A fresh clone uses fixture AI responses without credentials.
+**Run locally** with Node.js 22.13 or later. The default demo simulates AI replies on your machine and needs no API key.
 
 ```sh
 npm ci
@@ -24,6 +24,8 @@ npm run dev
 ```
 
 [Open the local calendar](http://localhost:3000/calendar).
+
+**For live IBM watsonx.ai replies**, copy [.env.example](.env.example) to `.env.local` and enter your IBM Cloud API key, watsonx.ai project ID, regional URL and model ID. Set `APP_AI_MODE=live` and `APP_RATE_PROFILE=local`, then start the app with `npm run dev:local`. [Open the live-mode local calendar](http://127.0.0.1:3000/calendar).
 
 **Project structure.** `src/app/` contains pages and API routes, `src/components/` holds shared UI, and `src/lib/` handles journal storage, teaching cards and AI integrations.
 
