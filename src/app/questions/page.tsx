@@ -113,7 +113,7 @@ function QuestionsContent({ scope }: { scope?: string }) {
           {items.length === 0 && <p>No {status} questions.</p>}
           {items.map(q => <article key={q.id} className={styles.questionCard} aria-labelledby={'question-' + q.id}>
             <h3 id={'question-' + q.id}>{q.wording}</h3>
-            {q.sourceLesson && <p className={styles.source}>{formatDisplayDate(q.sourceLesson.date)} · {formatDisplayTime(q.sourceLesson.time)}</p>}
+            <p className={styles.source}>Asked <time dateTime={q.askedDate}>{formatDisplayDate(q.askedDate)}</time></p>
             {q.answer && <p className={styles.answerText}><strong>Answer</strong>{q.answer}</p>}
             {q.ties.map(tie => <Link key={tie.noteId} className="btn-link" href={withReturn('/notes/' + encodeURIComponent(tie.noteId), current)}>
               View note · {formatDisplayDate(tie.date)}{tie.time && <> · {formatDisplayTime(tie.time)}</>}
