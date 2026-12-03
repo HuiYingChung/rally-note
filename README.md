@@ -2,45 +2,50 @@
 
 [Try the live prototype](https://badminton-rally-note.vercel.app/calendar)
 
-I built RallyNote to bring badminton players’ lesson schedules and practice notes together. Players can track completed lessons, manage upcoming sessions, and revisit their coach’s feedback to decide what to practice next.
+I built RallyNote for badminton players who take regular coaching lessons. Users can track completed lessons, manage upcoming sessions, and revisit their coach’s feedback to decide what to practice next.
 
 ## How IBM watsonx.ai supports active learning
 
-My original design used IBM watsonx.ai to summarize notes. Now it also powers an AI Tutor. Once a player describes their practice, every tutor reply must build on what the player just said and end with exactly one open-ended badminton question. This prompts the player to recall what they noticed, explain a decision, or choose what to try next. They decide what to keep in an editable practice note.
+I originally planned to use IBM watsonx.ai to summarize users’ notes after a lesson. I later designed the AI Tutor to ask users to reflect on their own decisions. On each turn, the tutor must use a detail from the user’s latest answer and end with exactly one open-ended question about their badminton practice. That question invites the user to explain what they noticed, why they made a choice, or what they might try next. Users can finish at any time. After up to three follow-ups, they can review, edit and save a draft of their reflection.
 
 ## Design and outcome
 
-I developed user stories, mapped flows, and turned mobile wireframes into a [Figma prototype](https://www.figma.com/proto/rVE4RFUQfcHEc063YnrPlr/Badminton-App?page-id=65%3A406&node-id=65-410&starting-point-node-id=65%3A410). I refined the working app through usability testing. Players can manage lessons, revisit notes and prepare questions for their coach.
+I developed user stories, mapped flows, and turned mobile wireframes into a [Figma prototype](https://www.figma.com/proto/rVE4RFUQfcHEc063YnrPlr/Badminton-App?page-id=65%3A406&node-id=65-410&starting-point-node-id=65%3A410). I tested the working app in two think-aloud sessions with a user who takes badminton lessons and a parent who attends their child’s lessons. Their feedback guided revisions to note-taking and the lesson calendar.
 
-**Next step.** I’ll test whether players can use a tutor conversation to identify one thing they want to work on and return to it at their next practice.
+### What users can do today
 
-## Technical overview
+- **Manage lessons.** Schedule, reschedule or cancel a session and see upcoming and completed lessons in the calendar and lesson history.
+- **Reflect after practice.** Write a note on any date or use the optional AI Tutor. In draft review, users can distinguish their own observations, reported coach feedback and optional AI suggestions before saving.
+- **Prepare for the next lesson.** Search past notes, explore related concepts in 100 source-linked badminton teaching cards, and revisit questions with the coach’s answers. Users can also request an AI-generated practice focus based on earlier notes.
 
-**Run locally** with Node.js 22.13 or later. A fresh clone uses fixture AI responses without credentials.
+**What I’ll test next.** Can users use the tutor’s questions to identify something they want to change, then find that reflection and use it at their next practice? I also want to check whether they can tell their coach’s feedback from an AI suggestion when reviewing a draft.
 
-```sh
-npm ci
-npm run dev
-```
+## Run locally
 
-[Open the local calendar](http://localhost:3000/calendar).
+The hosted prototype handles IBM credentials on the server. To run your own copy, install Node.js 22.13 or later and run `npm ci` from the project root. Choose the mode you want to try.
 
-**Project structure.** `src/app/` contains pages and API routes, `src/components/` holds shared UI, and `src/lib/` handles journal storage, teaching cards and AI integrations.
+**Local demo.** Run `npm run dev` and open the [demo calendar](http://localhost:3000/calendar). The journal works without an API key. The tutor returns simulated replies generated locally.
+
+**Live IBM watsonx.ai.** Copy [.env.example](.env.example) to `.env.local`. Set `APP_AI_MODE=live` and `APP_RATE_PROFILE=local`. Supply your IBM Cloud API key (`WATSONX_APIKEY`), project ID (`WATSONX_PROJECT_ID`), regional HTTPS endpoint (`WATSONX_URL`) and a chat model available to that project (`WATSONX_MODEL_ID`). Run `npm run dev:local` and open the [local calendar in live mode](http://127.0.0.1:3000/calendar).
+
+## Architecture and stack
+
+RallyNote runs on Vercel and uses Next.js, React and TypeScript. Pages and server API routes live in `src/app/`, shared UI in `src/components/`, and journal storage, teaching cards and IBM integrations in `src/lib/`.
 
 ```mermaid
 flowchart TD
-    accTitle: RallyNote data flow
-    accDescr: Players save and retrieve journal entries in the browser. The app sends text to the server when a player requests AI help.
-    Player["Player"] <-->|Write and review| App["RallyNote"]
-    App <-->|Save and find entries| DB[(Browser IndexedDB)]
-    App <-->|Optional AI requests| API["Server API"]
-    API <-->|Guided questions and drafts| AI["IBM watsonx.ai"]
+    accTitle: RallyNote journal storage and AI requests
+    accDescr: The browser saves journal records in IndexedDB. When a user asks for AI help, the server can return a simulated reply or use IBM watsonx.ai in live mode.
+    User["User"] <-->|Write and review| App["RallyNote in the browser"]
+    App <-->|Save and retrieve journal entries| DB[(IndexedDB)]
+    App <-->|Request optional AI help| API["Next.js API"]
+    API <-->|Live mode, on a cache miss| AI["IBM watsonx.ai"]
 ```
 
-**Stack.** Next.js, React and TypeScript on Vercel. Redis handles quotas and caching for public AI requests.
+Journal entries stay in the browser that saved them and are specific to the site address. For an uncached live AI request, the server sends the relevant text to IBM. Public live deployments use Redis for request limits and cached AI results.
 
-## Working with AI
+## How I worked with AI
 
-**IBM Bob** helped build the journal, local storage, teaching library, mobile interface and tests. It integrated IBM services and built the AI Tutor’s chat interface. [Build briefs](prompts/) · [Handoff records](docs/bob-runs/)
+**IBM Bob** built the first journal screens and local storage, developed teaching-card search and tests, and drafted the mobile styles. Bob also implemented the IBM service integrations, the guided tutor conversation and the editable draft flow. [Build briefs](prompts/) · [Handoff records](docs/bob-runs/)
 
-**My role.** I set the product direction, wrote the build briefs and reviewed Bob’s work against my design goals. I used Codex to verify handoffs and implement the revisions I chose after testing. [Verification guide](AGENTS.md#verification-record-for-every-bob-handoff)
+**My role.** I defined the learning goals, designed the flows, wrote the build briefs and decided which revisions to make after usability testing. I used Codex to review Bob’s handoffs, implement refinements and verify the workflows in the browser. [Verification guide](AGENTS.md#verification-record-for-every-bob-handoff)
