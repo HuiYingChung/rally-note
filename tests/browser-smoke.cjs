@@ -228,8 +228,30 @@ async function checkQuestionForm(p, contextual) {
     const actions = [...document.querySelectorAll('form .action-stack button')].map(button => button.innerText.trim());
     return field?.getClientRects().length && document.querySelector('h1')?.innerText === (withSource ? 'My Question' : 'Add a question') &&
       !document.querySelector('main').innerText.includes('Question for my coach') &&
-      !!document.querySelector('#target-lesson') === withSource && actions.join('|') === 'Save question|Cancel';
+      !field.form.querySelector('select, [role="combobox"]') && !/Save for|Unassigned/.test(field.form.innerText) &&
+      actions.join('|') === 'Save question|Cancel';
   }, contextual);
+}
+
+async function checkSavedQuestion(p, wording, sourceNoteId) {
+  await p.wait(text => location.pathname === '/questions' &&
+    [...document.querySelectorAll('article h3')].some(heading => heading.textContent === text), wording);
+  const records = await p.evaluate(text => new Promise((resolve, reject) => {
+    const open = indexedDB.open('rally-note');
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const read = db.transaction('coachQuestions').objectStore('coachQuestions').getAll();
+      read.onerror = () => { db.close(); reject(read.error); };
+      read.onsuccess = () => {
+        db.close();
+        resolve(read.result.filter(question => question.wording === text).map(question => [
+          question.sourceNoteId || null, question.targetLessonId || null,
+        ]));
+      };
+    };
+  }), wording);
+  assert.deepEqual(records, [[sourceNoteId || null, null]], 'question retains its source and has no lesson assignment');
 }
 
 async function readQuestionExample(p) {
@@ -375,8 +397,6 @@ async function scenarios(p) {
     return true;
   });
   await p.wait(() => location.pathname.startsWith('/lessons/') && location.pathname !== '/lessons/new');
-  const futureRecord = await p.href();
-  const lessonId = new URL(futureRecord, 'http://localhost').pathname.split('/').pop();
   await p.click('Reschedule');
   await p.wait(() => document.querySelector('#coach')?.value === 'League coach visiting' &&
     document.querySelector('#location')?.value === 'Smoke court');
@@ -404,10 +424,8 @@ async function scenarios(p) {
   await checkQuestionFocus(p);
   await p.call('Input.insertText', { text: wording });
   await checkQuestionFocus(p, wording);
-  await p.field('#target-lesson', lessonId);
   await p.click('Save question');
-  await p.shows(wording);
-  await p.go('/questions');
+  await checkSavedQuestion(p, wording, 'note-nov06-doubles');
   const waitForSwitch = (status, click = false) => p.wait((text, expected, activate) => {
     const group = document.querySelector('section[aria-labelledby="group-' + expected + '"]');
     const row = [...(group?.querySelectorAll('article') || [])].find(article => article.querySelector('h3')?.textContent === text);
@@ -430,7 +448,7 @@ async function scenarios(p) {
   await p.click('Undo');
   await waitForSwitch('resolved');
   await p.wait(w => [...document.querySelectorAll('article')].filter(row => row.innerText.includes(w)).length === 1, wording);
-  console.log('PASS contextual question hides its hint on keyboard focus, leaves the field empty through Tab and saves typed wording to the selected lesson');
+  console.log('PASS contextual question saves directly to My Questions with its source and no assigned lesson despite upcoming sessions');
 
   await p.click('Add a question');
   await checkQuestionForm(p, false);
@@ -459,9 +477,14 @@ async function scenarios(p) {
   await checkQuestionFocus(p);
   await p.call('Input.insertText', { text: personalExample });
   await p.click('Save question');
-  await p.wait(text => [...document.querySelectorAll('article h3')].some(h => h.innerText === text), personalExample);
+  await checkSavedQuestion(p, personalExample);
   console.log('PASS standalone question hides its hint on tap and click, preserves typed drafts on refocus, and saves manually typed wording even if it matches the example');
 
+  // This sample lesson already has an assigned question, so cancellation produces an archive.
+  const lessonId = 'lesson-nov20-2026';
+  const futureRecord = '/lessons/' + lessonId;
+  await p.go(futureRecord + '/reschedule');
+  const cancellationDate = await p.wait(() => document.querySelector('#date')?.value);
   await p.go(futureRecord);
   await p.click('Cancel lesson');
   await p.shows('Record Cancellation');
@@ -479,7 +502,7 @@ async function scenarios(p) {
   await p.go('/records/cancellations');
   await p.click('View lesson record');
   await p.wait(id => location.pathname === '/lessons/' + id, lessonId);
-  await p.go('/calendar?date=' + scheduledDate);
+  await p.go('/calendar?date=' + cancellationDate);
   await p.shows('No notes or lessons for this date');
   console.log('PASS cancelled session stays in history and leaves its calendar date empty');
 
@@ -849,11 +872,16 @@ async function teachingCardsFromMixedLanguageNotes(p) {
   await checkQuestionFocus(p);
   await p.call('Input.insertText', { text: englishQuestion });
   await checkQuestionFocus(p, englishQuestion);
+  // This draft predates the cancellation of the lesson the old form selected for it.
+  await p.evaluate(key => {
+    const draft = JSON.parse(sessionStorage.getItem(key));
+    draft.targetLessonId = 'lesson-nov20-2026';
+    sessionStorage.setItem(key, JSON.stringify(draft));
+  }, draftKey);
   await p.go(formPath);
   await p.wait(value => document.querySelector('#coach-wording')?.value === value, englishQuestion);
-  await p.field('#target-lesson', '');
   await p.click('Save question');
-  await p.wait(text => [...document.querySelectorAll('article h3')].some(h => h.innerText === text), englishQuestion);
+  await checkSavedQuestion(p, englishQuestion, new URLSearchParams(formPath.split('?')[1]).get('sourceNoteId'));
   const sourceId = 'note-nov06-doubles';
   const noteDraft = 'My restored question from a note.';
   await p.evaluate((id, wording) => {

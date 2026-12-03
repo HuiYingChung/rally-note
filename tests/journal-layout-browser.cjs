@@ -25,7 +25,7 @@ const routes = [
   [note + '/concept', 'Related Concept', 'main a.btn-primary'],
   ['/topics/topic-doublesdefence', 'Learning Topic', 'article'],
   ['/questions/new', 'Add a question', '#coach-wording'],
-  [linkedQuestion, 'My Question', '#target-lesson'],
+  [linkedQuestion, 'My Question', '#coach-wording'],
   ['/layout-test-missing-page', 'Page not found', 'main a'],
 ];
 
@@ -92,7 +92,7 @@ async function runJournalLayoutCases(p) {
     await p.click('Tie to a lesson'); await check('Tie question calendar', 'My Questions', 'form[aria-label="Tie to a lesson"] [role="group"]');
     // Old bookmarks can still open the source result stored alongside their draft.
     await p.go(linkedQuestion);
-    await p.wait(() => !!document.querySelector('#target-lesson'));
+    await p.wait(() => !!document.querySelector('#coach-wording'));
     await p.evaluate(() => {
       const noteId = 'note-nov06-doubles';
       const key = 'rally-note:question-draft:' + JSON.stringify([noteId, '/notes/' + noteId + '/concept']);
