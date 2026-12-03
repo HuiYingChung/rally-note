@@ -2,32 +2,32 @@
 import { Suspense, useEffect, useRef, useState } from 'react';
 import Link, { useAppRouter } from '@/components/AppNavigation';
 import { useSearchParams } from 'next/navigation';
-import { getAllLessons, getLesson, getNote } from '@/lib/db';
-import { formatDisplayDate, formatDisplayTime, lessonStartMs, now } from '@/lib/clock';
-import { safeReturn, withReturn } from '@/lib/navigation';
+import { getLesson, getNote } from '@/lib/db';
+import { formatDisplayDate, formatDisplayTime } from '@/lib/clock';
+import { safeReturn } from '@/lib/navigation';
 import { requestPageAi } from '@/lib/page-ai-request';
 import { saveCoachQuestion } from '@/lib/question-store';
 import { reviewedTeachingCards } from '@/lib/knowledge';
-import WrappingSelect from '@/components/WrappingSelect';
 import type { Lesson, LessonNote } from '@/lib/types';
 import styles from '../questions.module.css';
 
 const personalSuggestion = 'When should I start my split step as my opponent hits?';
 type Citation = { title: string; sourceUrl: string; section?: string; adaptationNote?: string; license?: string; licenseUrl?: string; attribution?: string };
 type SourceResult = { outcome: 'supported'; answer: string; citations: Citation[] } | { outcome: 'insufficient_evidence' };
-type Draft = { id: string; wording: string; wordingChosen?: true; targetLessonId: string; checked?: { wording: string; result: SourceResult } };
-type Context = { source?: LessonNote; lesson?: Lesson; targets: Lesson[] };
+type Draft = { id: string; wording: string; wordingChosen?: true; checked?: { wording: string; result: SourceResult } };
+type Context = { source?: LessonNote; lesson?: Lesson };
 
 function loadDraft(key: string, formerPrefill?: string): Draft | undefined {
   try {
     const d = JSON.parse(sessionStorage.getItem(key) || 'null');
-    if (d && typeof d.id === 'string' && typeof d.wording === 'string' && typeof d.targetLessonId === 'string') {
-      if (d.wording && !d.wordingChosen) {
+    if (d && typeof d.id === 'string' && typeof d.wording === 'string') {
+      const draft: Draft = { id: d.id, wording: d.wording, wordingChosen: d.wordingChosen, checked: d.checked };
+      if (draft.wording && !draft.wordingChosen) {
         // Older card forms wrote the example to the draft before the learner interacted.
-        if (d.wording === formerPrefill && !d.checked) return { ...d, wording: '' };
-        return { ...d, wordingChosen: true };
+        if (draft.wording === formerPrefill && !draft.checked) return { ...draft, wording: '' };
+        return { ...draft, wordingChosen: true };
       }
-      return d;
+      return draft;
     }
   } catch { /* Start a fresh draft when this tab has no readable saved draft. */ }
 }
@@ -52,15 +52,12 @@ function httpsLink(url?: string) {
   catch { return undefined; }
 }
 async function getContext(sourceId: string): Promise<Context> {
-  if (!sourceId) return { targets: [] };
-  const [source, lessons] = await Promise.all([getNote(sourceId), getAllLessons()]);
+  if (!sourceId) return {};
+  const source = await getNote(sourceId);
   if (!source) throw new Error('This source note no longer exists.');
   const lesson = source.lessonId ? await getLesson(source.lessonId) : undefined;
   if (source.lessonId && !lesson) throw new Error('The lesson for this note no longer exists.');
-  const at = now().getTime();
-  const targets = lessons.filter(l => l.status === 'scheduled' && lessonStartMs(l) > at)
-    .sort((a, b) => lessonStartMs(a) - lessonStartMs(b) || a.id.localeCompare(b.id));
-  return { source, lesson, targets };
+  return { source, lesson };
 }
 function QuestionForm({ sourceId, from, fromConcept, checkingView, formUrl, cardId }: {
   sourceId: string; from: string; fromConcept: boolean; checkingView: boolean; formUrl: string;
@@ -95,10 +92,7 @@ function QuestionForm({ sourceId, from, fromConcept, checkingView, formUrl, card
         if (abort.signal.aborted) return;
         const previous = loadDraft(key, card?.learnerQuestion);
         const legacy = !previous && card ? loadDraft(legacyKey) : undefined;
-        const saved = previous ?? legacy ?? {
-          id: crypto.randomUUID(), wording: '',
-          targetLessonId: c.targets[0]?.id || '',
-        };
+        const saved = previous ?? legacy ?? { id: crypto.randomUUID(), wording: '' };
         setContext(c); setDraft(saved); setError('');
         if (remember(key, saved) && legacy) remember(legacyKey);
       } catch (e) {
@@ -146,20 +140,14 @@ function QuestionForm({ sourceId, from, fromConcept, checkingView, formUrl, card
     busy.current = true;
     setSaving(true); setError('');
     try {
-      const q = await saveCoachQuestion({ id: draft.id, wording, sourceNoteId: sourceId || undefined,
-        targetLessonId: contextual && draft.targetLessonId ? draft.targetLessonId : undefined });
+      await saveCoachQuestion({ id: draft.id, wording, sourceNoteId: sourceId || undefined });
       remember(key);
       if (!active.current) return;
       try { sessionStorage.removeItem('rally-note:question-list:undo'); } catch { /* Optional notice. */ }
-      const destination = contextual && q.status === 'open' && q.targetLessonId
-        ? withReturn('/lessons/' + encodeURIComponent(q.targetLessonId) + '/brief', '/questions') : '/questions';
-      router.replace(destination);
+      router.replace('/questions');
     } catch (e) {
       if (!active.current) return;
       setError(e instanceof Error ? e.message : 'Could not complete the request. Your wording is still here.');
-      if (contextual) {
-        try { setContext(await getContext(sourceId)); } catch { /* Keep the original draft available. */ }
-      }
     } finally { busy.current = false; if (active.current) setSaving(false); }
   }
 
@@ -192,7 +180,6 @@ function QuestionForm({ sourceId, from, fromConcept, checkingView, formUrl, card
       </>}
     </main>;
   }
-  const unavailable = !!draft.targetLessonId && !context.targets.some(l => l.id === draft.targetLessonId);
   return <main className="page-content">
     <button type="button" className="back-link" onClick={() => card ? router.replace(from) : discard()} disabled={saving}>Back to {contextual ? (fromConcept ? 'Related Concept' : 'Lesson Note') : 'My Questions'}</button>
     <h1 className="page-title">{contextual ? 'My Question' : 'Add a question'}</h1>
@@ -206,15 +193,6 @@ function QuestionForm({ sourceId, from, fromConcept, checkingView, formUrl, card
       {needsSuggestion && suggestionError && <div role="status">
         <p className="error-text">Question suggestion unavailable. {suggestionError} You can still write and save your question.</p>
         <button type="button" className="btn-link" disabled={saving} onClick={() => { retryRequested.current = true; setSuggestionRetry(n => n + 1); }}>Retry suggestion</button>
-      </div>}
-      {contextual && <div className="form-group">
-        <label htmlFor="target-lesson">Save for</label>
-        <WrappingSelect id="target-lesson" value={draft.targetLessonId} disabled={saving}
-          onChange={targetLessonId => update({ ...draft, targetLessonId })} options={[
-            { value: '', label: 'Unassigned' },
-            ...(unavailable ? [{ value: draft.targetLessonId, label: 'Previously selected lesson is unavailable', disabled: true }] : []),
-            ...context.targets.map(lesson => ({ value: lesson.id, label: lessonLabel(lesson) })),
-          ]} />
       </div>}
       {error && <p className="field-error" role="alert">{error}</p>}
       <div className="action-stack">
