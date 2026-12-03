@@ -5,6 +5,7 @@
 :root {
   --court: #145A3A;
   --paper: #FFFFFF;
+  --disabled-ink: #50675b;
   --tab-bar-background: var(--paper);
   --tab-bar-foreground: #0D1B2A;
   --page-width: 480px;
@@ -48,7 +49,6 @@ body:has(.pilot-masthead) > .app-masthead { display: none; }
 
 .page-content { padding-block: 1.4rem 2rem; }
 body:has(.tab-bar) .page-content { padding-bottom: calc(var(--tab-height) + 2.65rem + env(safe-area-inset-bottom)); }
-body:has([data-note-confirmation]) .tab-bar { display: none; }
 
 h1, h2, h3, .page-title, .section-title, .card-title {
   color: inherit;
@@ -89,6 +89,16 @@ textarea, select, input:is([type=text], [type=search], [type=date], [type=time])
 }
 textarea { border-radius: 0; line-height: 1.5; resize: vertical; }
 input:is([type=text], [type=search], [type=date], [type=time]), select { border-radius: 0; }
+input:is([type=date], [type=time]) {
+  -webkit-appearance: none;
+  appearance: none;
+  box-sizing: border-box;
+  height: 2.75rem;
+}
+input:is([type=date], [type=time])::-webkit-date-and-time-value {
+  margin: 0;
+  text-align: start;
+}
 input:is([type=checkbox], [type=radio]) { accent-color: var(--court); }
 ::placeholder { color: var(--court); opacity: 1; }
 .field-error, .error-text, p[role="alert"] { color: #757575; }
@@ -116,14 +126,75 @@ button { font: inherit; border-radius: 50px; }
 .btn-secondary, .btn-danger { color: var(--court); background: var(--paper); }
 .btn-danger { font-weight: 700; }
 .action-stack { display: grid; gap: .5rem; }
+.item-with-delete {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: .75rem;
+  width: 100%;
+}
+.delete-item {
+  display: inline-grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  color: var(--court);
+}
+@media (hover: hover) {
+  .delete-item:hover { background: color-mix(in srgb, var(--court) 8%, var(--paper)); }
+}
+.clear-data-link {
+  min-height: 2.75rem;
+  padding-inline: .5rem;
+  border-radius: 0;
+  color: inherit;
+  font-size: .9375rem;
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+.delete-dialog {
+  width: min(calc(100% - 2rem), 24rem);
+  max-height: calc(100dvh - 2rem);
+  margin: auto;
+  padding: 1.25rem;
+  border: 1px solid var(--court);
+  border-radius: 1rem;
+  background: var(--paper);
+  color: var(--court);
+  text-align: start;
+  overflow: auto;
+}
+.delete-dialog::backdrop { background: rgb(10 32 23 / 45%); }
+.delete-dialog h2 { margin: 0 0 .5rem; }
+.delete-dialog p { white-space: pre-line; }
+.delete-dialog .action-stack { margin-top: 1.25rem; }
+@media (max-width: 480px) {
+  .delete-dialog {
+    width: 100%;
+    max-width: 100%;
+    margin: auto auto 0;
+    padding: 1.25rem var(--gutter) calc(1.25rem + env(safe-area-inset-bottom));
+    border-radius: 1rem 1rem 0 0;
+  }
+}
+.delete-error { grid-column: 1 / -1; }
 .btn-link, .back-link { color: inherit; text-decoration: underline; text-underline-offset: .2em; }
 .btn-link { font-size: 1rem; }
 .back-link { display: inline-flex; align-items: center; min-height: 2.75rem; margin-bottom: .5rem; font-weight: 500; }
 button.back-link { font-size: 1rem; }
-button:disabled { cursor: not-allowed; text-decoration: line-through; }
-:is(.btn-primary, .btn-secondary, .btn-danger):disabled { border-style: dashed; }
+button:is(:disabled, [aria-disabled="true"]) { cursor: not-allowed; opacity: .7; text-decoration: none; }
+:is(.btn-primary, .btn-secondary, .btn-danger):disabled {
+  opacity: 1;
+  border-style: dashed;
+  color: var(--disabled-ink);
+  background: color-mix(in srgb, var(--court) 10%, var(--paper));
+}
 :is(.btn-primary, .btn-secondary, .btn-danger):hover:not(:disabled) { text-decoration: underline; text-underline-offset: .2em; }
 :where(a, button, input, select, textarea, summary):focus-visible { outline: 3px solid var(--court); outline-offset: 3px; }
+:is(textarea, input:not([type]), input[type="text"], input[type="search"]):focus-visible {
+  outline: 2px solid var(--court);
+  outline-offset: -2px;
+}
 :where(.feature-card, .undo-banner) :focus-visible { outline-color: var(--paper); }
 
 .undo-banner { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: .75rem 1rem; background: var(--court); color: var(--paper); }

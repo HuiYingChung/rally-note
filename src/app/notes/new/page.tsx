@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import DatePicker from '@/components/DatePicker';
+import LessonCoachLocationFields from '@/components/LessonCoachLocationFields';
 import TutorChat from '@/components/TutorChat';
 import PilotWordmark from '@/components/PilotWordmark';
 import { useNoteCaptureDraft } from '@/components/useNoteCaptureDraft';
@@ -14,6 +15,7 @@ import type { ChatMessage, Lesson } from '@/lib/types';
 import styles from '../note-layout.module.css';
 
 const emptyHistory: ChatMessage[] = [];
+const emptyLesson = { time: '', coach: '', location: '' };
 
 function selectLesson(draft: CaptureDraft, chosenLessonId: string, selectedDay: string): Partial<CaptureDraft> {
   const selection = { chosenLessonId, selectedDay, newLesson: undefined };
@@ -110,8 +112,15 @@ export default function NewNotePage() {
     catch { setDiscardError('Your draft could not be discarded. Retry or keep editing.'); lock.current = false; setSaving(false); }
   }
 
+  function inlineLessonFor(current: CaptureDraft) {
+    if (current.newLesson) return current.newLesson;
+    if (!current.tieToLesson || current.chosenLessonId || !lessonsReady) return undefined;
+    const date = current.selectedDay || todayLocal();
+    return lessons.some(lesson => lesson.date === date) ? undefined : emptyLesson;
+  }
+
   function validate(current: CaptureDraft) {
-    const issues = captureErrors(current, lessons.find(l => l.id === current.chosenLessonId));
+    const issues = captureErrors({ ...current, newLesson: inlineLessonFor(current) }, lessons.find(l => l.id === current.chosenLessonId));
     setErrors(issues);
     return issues.length === 0;
   }
@@ -202,6 +211,8 @@ export default function NewNotePage() {
   const chosen = lessons.find(l => l.id === draft.chosenLessonId);
   const day = chosen?.date || draft.selectedDay || todayLocal();
   const dayLessons = lessons.filter(l => l.date === day);
+  const tieToLesson = Boolean(draft.tieToLesson || draft.chosenLessonId || draft.newLesson);
+  const inlineLesson = inlineLessonFor(draft);
   const missingLesson = lessonsReady && !!draft.chosenLessonId && !chosen;
   const fieldsDisabled = saving;
   const hasUnfinishedChat = draft.chatComposer?.trim() || draft.chatHistory?.some(turn => turn.role === 'learner');
@@ -240,7 +251,7 @@ export default function NewNotePage() {
     />
   </main>;
 
-  const waitingForLesson = !!draft.chosenLessonId && !lessonsReady;
+  const waitingForLesson = tieToLesson && !lessonsReady && !draft.newLesson;
   const selectedSuggestions = draft.includedSuggestions ?? [];
   return <main className={captureStep ? 'page-content pilot-screen pilot-capture' : 'page-content'}>
     <header className="pilot-masthead">
@@ -289,28 +300,35 @@ export default function NewNotePage() {
     <div className="form-group pilot-lesson-choice">
       <DatePicker id="capture-lesson-date" label="Note date" value={day} placeholder="Choose a date"
         markedDates={lessons.map(l => l.date)} markerLabel="Completed lesson" disabled={fieldsDisabled}
-        onChange={date => { if (date !== day) change(selectLesson(draft, '', date)); }} />
-      <fieldset className={styles.choices}><legend>Choose a lesson (optional)</legend>
-        <label><input type="radio" name="capture-lesson" checked={!draft.chosenLessonId && !draft.newLesson}
-          disabled={saving} onChange={() => change(selectLesson(draft, '', day))} />Save without a lesson</label>
+        onChange={date => { if (date !== day) change({ ...selectLesson(draft, '', date), tieToLesson }); }} />
+      <label className={styles.lessonTie}>
+        <input type="checkbox" checked={tieToLesson} disabled={saving} onChange={event =>
+          change({ ...selectLesson(draft, '', day), tieToLesson: event.target.checked })} />
+        Tie to a lesson
+      </label>
+      {waitingForLesson && !lessonError && <p role="status">Loading lessons…</p>}
+      {tieToLesson && (dayLessons.length > 0 || missingLesson) && <fieldset className={styles.choices}><legend>Choose a lesson</legend>
         {dayLessons.map(l => <label key={l.id}><input type="radio" name="capture-lesson" value={l.id}
           checked={draft.chosenLessonId === l.id} disabled={saving}
           onChange={() => change(selectLesson(draft, l.id, day))} />
           <span>{formatDisplayTime(l.time)} · {l.coach} · {l.location}</span></label>)}
         <label><input type="radio" name="capture-lesson" checked={!!draft.newLesson} disabled={saving}
-          onChange={() => change({ ...selectLesson(draft, '', day), newLesson: { time: '', coach: '', location: '' } })} />
+          onChange={() => change({ ...selectLesson(draft, '', day), newLesson: emptyLesson })} />
           Add missing lesson</label>
-      </fieldset>
-      {draft.newLesson && <div className={styles.inlineLesson}>
-        {(['time', 'coach', 'location'] as const).map(field => <label key={field} htmlFor={'inline-lesson-' + field}>
-          {{ time: 'Time', coach: 'Coach', location: 'Location' }[field]}
-          <input id={'inline-lesson-' + field} type={field === 'time' ? 'time' : 'text'} disabled={saving}
-            value={draft.newLesson![field]} onChange={e => change({ newLesson: { ...draft.newLesson!, [field]: e.target.value } })} />
-        </label>)}
+      </fieldset>}
+      {inlineLesson && <div className={styles.inlineLesson}>
+        <label htmlFor="inline-lesson-time">Time
+          <input id="inline-lesson-time" type="time" disabled={saving} value={inlineLesson.time}
+            onChange={event => change({ newLesson: { ...inlineLesson, time: event.target.value } })} />
+        </label>
+        <LessonCoachLocationFields idPrefix="inline-lesson-" disabled={saving}
+          coach={inlineLesson.coach} location={inlineLesson.location}
+          onCoachChange={coach => change({ newLesson: { ...inlineLesson, coach } })}
+          onLocationChange={location => change({ newLesson: { ...inlineLesson, location } })} />
         <p>The lesson and note will be saved together.</p>
       </div>}
     </div>
-    {lessonError && <div role="alert"><p className="field-error">{lessonError}</p>
+    {tieToLesson && lessonError && <div role="alert"><p className="field-error">{lessonError}</p>
       <button className="btn-link" type="button" onClick={() => setReload(v => v + 1)}>Retry loading lessons</button></div>}
     {capture.warning && <p className="error-text" role="status">{capture.warning}</p>}
     {[...new Set(missingLesson ? [LESSON_SELECTION_MESSAGE, ...errors] : errors)].map(message =>

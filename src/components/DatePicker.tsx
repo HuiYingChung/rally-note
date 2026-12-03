@@ -14,6 +14,7 @@ interface DatePickerProps {
   markedDates?: readonly string[];
   markerLabel?: string;
   initialMonth?: string;
+  defaultOpen?: boolean;
   min?: string;
   max?: string;
   id?: string;
@@ -22,7 +23,7 @@ interface DatePickerProps {
 }
 
 export default function DatePicker({ label, value, onChange, placeholder = 'Choose a date', clearLabel,
-  markedDates = [], markerLabel, initialMonth, min, max, id, disabled, specialOption }: DatePickerProps) {
+  markedDates = [], markerLabel, initialMonth, defaultOpen = false, min, max, id, disabled, specialOption }: DatePickerProps) {
   const uid = useId();
   const triggerId = id || uid;
   const wrapper = useRef<HTMLDivElement>(null);
@@ -30,7 +31,7 @@ export default function DatePicker({ label, value, onChange, placeholder = 'Choo
   const today = todayLocal();
   const initial = initialMonth?.slice(0, 7) || today.slice(0, 7);
   const openMonth = isCalendarDate(value) ? value.slice(0, 7) : isCalendarDate(initial + '-01') ? initial : today.slice(0, 7);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   const [month, setMonth] = useState(openMonth);
   const dates = monthDays(month);
   const marked = new Set(markedDates);
@@ -54,7 +55,7 @@ export default function DatePicker({ label, value, onChange, placeholder = 'Choo
     if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
   }}>
     <label htmlFor={triggerId}>{label}</label>
-    <button type="button" ref={trigger} className={styles.trigger} id={triggerId} disabled={disabled}
+    <button type="button" ref={trigger} className={styles.trigger} id={triggerId} disabled={disabled} autoFocus={defaultOpen}
       aria-label={label + ', ' + chosen} aria-expanded={open} aria-controls={uid + '-calendar'} onClick={() => { setMonth(openMonth); setOpen(!open); }}>
       <DropdownDisplay label={chosen} />
     </button>

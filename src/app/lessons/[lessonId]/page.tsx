@@ -1,7 +1,8 @@
 'use client';
 import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useParams, useSearchParams } from 'next/navigation';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
+import DeleteLessonButton from '@/components/DeleteLessonButton';
 import { getLesson, getNotesByLesson, getCancellationsByLesson } from '@/lib/db';
 import type { Lesson, LessonNote, Cancellation } from '@/lib/types';
 import { effectiveLessonStatus, formatDisplayDate, formatDisplayTime } from '@/lib/clock';
@@ -11,10 +12,13 @@ import { useLessonClock } from '@/lib/useLessonClock';
 import { answerPreviews, getSavedAnswerLinks, notePreview } from '@/lib/question-store';
 
 function LessonDetail() {
+  const router = useRouter();
   const { lessonId } = useParams<{ lessonId: string }>();
   const parent = safeReturn(useSearchParams().get('from'), '/records');
   const recordUrl = withReturn('/lessons/' + encodeURIComponent(lessonId), parent);
   const backLabel = returnLabel(parent);
+  const returnAfterDelete = ['/calendar', '/records', '/records/cancellations', '/notes', '/questions']
+    .includes(parent.split(/[?#]/)[0].replace(/\/$/, '')) ? parent : '/records';
   const at = useLessonClock();
   const [lesson, setLesson] = useState<Lesson | null>(null);
   const [notes, setNotes] = useState<LessonNote[]>([]);
@@ -57,7 +61,10 @@ function LessonDetail() {
   return (
     <main className="page-content">
       <Link href={parent} className="back-link">{backLabel}</Link>
-      <h1 className="page-title">Lesson Record</h1>
+      <div className="item-with-delete">
+        <h1 className="page-title">Lesson Record</h1>
+        <DeleteLessonButton lesson={lesson} onDeleted={() => router.replace(returnAfterDelete)} />
+      </div>
 
       <section className="card feature-card">
         <h2 className="card-title">
@@ -77,7 +84,7 @@ function LessonDetail() {
             Reschedule
           </Link>
           <Link href={withReturn(`/lessons/${lessonId}/cancel`, recordUrl)} className="btn-secondary">
-            Cancel
+            Cancel lesson
           </Link>
         </div>
       )}

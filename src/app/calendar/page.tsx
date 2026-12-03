@@ -15,6 +15,19 @@ import { withReturn } from '@/lib/navigation';
 import DateRecords from './DateRecords';
 import styles from './calendar.module.css';
 
+function CompletionMark({ multiple = false }: { multiple?: boolean }) {
+  return <span className={styles.completionMark} aria-hidden="true">
+    <i className={styles.completedMark} />
+    {multiple && <i className={styles.completedMark} />}
+  </span>;
+}
+
+function NoteMark() {
+  return <svg className={styles.noteMark} viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false">
+    <path fillRule="evenodd" d="M2 1h2v14H2a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1Zm3 0h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5V1Zm2 4v1.5h6V5H7Zm0 3.5V10h4V8.5H7Z" />
+  </svg>;
+}
+
 function CalendarContent() {
   const router = useRouter();
   const search = useSearchParams();
@@ -29,6 +42,14 @@ function CalendarContent() {
   const [previews, setPreviews] = useState(new Map<string, string>());
   const [ready, setReady] = useState(false);
   const [loadError, setLoadError] = useState(false);
+  const [cleared, setCleared] = useState(false);
+
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('cleared') === '1') {
+      setCleared(true);
+      window.history.replaceState(null, '', '/calendar');
+    }
+  }, []);
 
   useEffect(() => {
     let revision = 0;
@@ -75,7 +96,11 @@ function CalendarContent() {
   }
   return (
     <main className="page-content">
-      <h1 className="page-title">Calendar</h1>
+      <div className={styles.pageHeading}>
+        <h1 className="page-title">Calendar</h1>
+        <Link className="btn-link" href={withReturn('/settings', calendarUrl)}>Settings</Link>
+      </div>
+      {cleared && <p role="status">All RallyNote data cleared.</p>}
       <div className={styles.month}>
         <PagerButton direction="previous" label="Previous month" onClick={() => moveMonth(-1)} />
         <h2 className="section-title" aria-live="polite">{monthName}</h2>
@@ -94,24 +119,23 @@ function CalendarContent() {
           const label = [date, completed && `${completed} completed ${completed === 1 ? 'lesson' : 'lessons'}`,
             scheduled && `${scheduled} scheduled ${scheduled === 1 ? 'lesson' : 'lessons'}`,
             noteCount && `${noteCount} ${noteCount === 1 ? 'note' : 'notes'}`].filter(Boolean).join(', ');
-          const fill = completed > 1 ? styles.multiple : completed === 1 ? styles.completed : '';
+          const fill = completed > 0 ? styles.completed : '';
           return <Link key={date} href={'/calendar?date=' + date} prefetch={false}
             className={styles.day + ' ' + fill} aria-label={label} aria-current={date === today ? 'date' : undefined}>
             {Number(date.slice(8))}
             <span className={styles.markers} aria-hidden="true">
-              {completed > 0 && <i className={styles.completedMark} />}
-              {completed > 1 && <i className={styles.completedMark} />}
+              {completed > 0 && <CompletionMark multiple={completed > 1} />}
               {scheduled > 0 && <i className={styles.scheduledMark} />}
-              {noteCount > 0 && <i className={styles.noteMark} />}
+              {noteCount > 0 && <NoteMark />}
             </span>
           </Link>;
         })}
       </div>
       <div className={styles.legend}>
         <span><i className={styles.scheduledMark} aria-hidden="true" /> Scheduled</span>
-        <span><i className={styles.completedMark} aria-hidden="true" /> Completed</span>
-        <span><i className={styles.doubleMark} aria-hidden="true" /> 2+ completed</span>
-        <span><i className={styles.noteMark} aria-hidden="true" /> Note</span>
+        <span><CompletionMark /> Completed</span>
+        <span><CompletionMark multiple /> 2+ completed</span>
+        <span><NoteMark /> Note</span>
       </div>
       {loadMessage || (upcoming ? (
         <section className="card feature-card">

@@ -6,7 +6,7 @@ import { getAllLessons, getAllNotes } from '@/lib/db';
 import { formatDisplayDate, formatDisplayTime, nextScheduledLesson } from '@/lib/clock';
 import { noteDate } from '@/lib/noteViews';
 import { useLessonClock } from '@/lib/useLessonClock';
-import { learningTopics, topicIdsForText } from '@/lib/knowledge';
+import { learningTopics, noteMatchesTopic } from '@/lib/knowledge';
 import { safeReturn, withReturn } from '@/lib/navigation';
 import type { Lesson, LessonNote } from '@/lib/types';
 import styles from '@/app/notes/note-layout.module.css';
@@ -35,9 +35,10 @@ function Topic() {
 
   const bookings = new Map(data?.lessons.map(l => [l.id, l]));
   const rows = (data?.notes || []).flatMap(note => {
+    if (note.kind !== 'regular' || !noteMatchesTopic(note, topicId)) return [];
     const lesson = bookings.get(note.lessonId);
-    const ids = [...(note.topicIds ?? []), ...topicIdsForText(note.originalText + ' ' + note.practiceTopics)];
-    return note.kind === 'regular' && ids.includes(topicId) ? [{ lesson, note, date: noteDate(note, bookings) }] : [];
+    const excerpt = note.originalText || note.acceptedTranscript || note.practiceTopics || note.coachReminders || note.aiSuggestions?.[0] || '';
+    return [{ lesson, note, excerpt, date: noteDate(note, bookings) }];
   }).sort((a, b) => a.date.localeCompare(b.date) || (a.lesson?.time || '').localeCompare(b.lesson?.time || '') || a.note.createdAt - b.note.createdAt);
   const booking = nextScheduledLesson(data?.lessons || [], at);
 
@@ -51,9 +52,9 @@ function Topic() {
       : !data ? <p role="status">Loading lesson notes…</p> : <>
         <p className={styles.meta}>{rows.length} source {rows.length === 1 ? 'note' : 'notes'} for this topic</p>
         {rows.length === 0 && <p className="empty-state">No lesson notes for this topic yet.</p>}
-        {rows.map(({ lesson, note, date }) => <article className={'card ' + styles.topicNote} key={note.id}>
+        {rows.map(({ lesson, note, excerpt, date }) => <article className={'card ' + styles.topicNote} key={note.id}>
           <h3>{formatDisplayDate(date)}{lesson && ' · ' + formatDisplayTime(lesson.time)}</h3>
-          <p>{note.originalText.length > 180 ? note.originalText.slice(0, 177) + '…' : note.originalText}</p>
+          {excerpt && <p>{excerpt.length > 180 ? excerpt.slice(0, 177) + '…' : excerpt}</p>}
           <Link className="btn-secondary" href={withReturn('/notes/' + encodeURIComponent(note.id), current)}>
             Open {formatDisplayDate(date).replace(/^\w+, /, '').replace(/, \d{4}$/, '')} note
           </Link>

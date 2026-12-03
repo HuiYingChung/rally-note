@@ -1,6 +1,7 @@
 import { getDB } from './db';
+import { journalResetKey } from './clear-all-data';
 import { TIMEZONE, toLocalDate } from './clock';
-import { reviewedTeachingCards, topicIdsForText } from './knowledge';
+import { inferredNoteTopicIds, reviewedTeachingCards } from './knowledge';
 import type { Lesson, LessonNote, CoachQuestion, NoteQuestionLink } from './types';
 
 function referenceData(now: number) {
@@ -196,7 +197,7 @@ async function installReferenceData(tx: SeedTransaction) {
   }
   for (const note of existingNotes) {
     if (note.kind === 'regular' && !note.topicIds?.length) {
-      const topicIds = topicIdsForText([note.originalText, note.practiceTopics, note.coachReminders].filter(Boolean).join('\n'));
+      const topicIds = inferredNoteTopicIds(note);
       if (topicIds.length) await notes.put({ ...note, topicIds });
     }
   }
@@ -265,12 +266,13 @@ async function repairCancellationAssignments(tx: SeedTransaction) {
   }
 }
 
-export async function seedIfNeeded(): Promise<void> {
+export async function seedIfNeeded(): Promise<string | undefined> {
   const tx = startSeedTransaction(await getDB());
   const meta = tx.objectStore('appMeta');
   try {
+    const reset = await meta.get(journalResetKey);
     if (!await meta.get(marker)) {
-      await installReferenceData(tx);
+      if (!reset) await installReferenceData(tx);
       await meta.put({ id: marker });
     }
     if (!await meta.get(libraryMarker)) {
@@ -284,6 +286,7 @@ export async function seedIfNeeded(): Promise<void> {
       await meta.put({ id: cancellationMarker });
     }
     await tx.done;
+    return reset?.revision;
   } catch (error) {
     try { tx.abort(); } catch { /* already closed */ }
     await tx.done.catch(() => {});

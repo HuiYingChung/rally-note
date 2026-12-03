@@ -78,7 +78,7 @@ function Concept() {
         {result.furtherReadingUrl && <a href={result.furtherReadingUrl} target="_blank" rel="noopener noreferrer">{result.furtherReadingTitle || 'Further reading'}</a>}
       </footer>
     </section>}
-    {note && <Link className="btn-primary" href={withReturn('/questions/new?' + questionParams.toString(), current)}>Prepare a coach question</Link>}
+    {note && <Link className="btn-primary" href={withReturn('/questions/new?' + questionParams.toString(), current)}>Add a question</Link>}
   </main>;
 }
 

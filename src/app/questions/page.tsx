@@ -107,25 +107,27 @@ function QuestionsContent() {
         return <section key={status} aria-labelledby={'group-' + status}>
           <h2 className="section-title" id={'group-' + status}>{status === 'open' ? 'Open' : 'Resolved'} ({items.length})</h2>
           {items.length === 0 && <p>No {status} questions.</p>}
-          {items.map(q => <article key={q.id} className={'card ' + styles.row}>
+          {items.map(q => <article key={q.id} className={styles.questionCard} aria-labelledby={'question-' + q.id}>
             <h3 id={'question-' + q.id}>{q.wording}</h3>
             {q.sourceLesson && <p className={styles.source}>{formatDisplayDate(q.sourceLesson.date)} · {formatDisplayTime(q.sourceLesson.time)}</p>}
-            {q.answer && <p className={styles.answerText}><strong>Coach’s answer</strong>{q.answer}</p>}
+            {q.answer && <p className={styles.answerText}><strong>Answer</strong>{q.answer}</p>}
             {q.ties.map(tie => <Link key={tie.noteId} className="btn-link" href={withReturn('/notes/' + encodeURIComponent(tie.noteId), current)}>
-              View note · {formatDisplayDate(tie.lesson.date)} · {formatDisplayTime(tie.lesson.time)}
+              View note · {formatDisplayDate(tie.date)}{tie.time && <> · {formatDisplayTime(tie.time)}</>}
             </Link>)}
-            <button type="button" role="switch" id={'question-status-' + q.id} className={styles.statusSwitch}
-              aria-label="Open or Resolved" aria-checked={status === 'resolved'}
-              aria-describedby={'question-' + q.id + ' status-label-' + q.id} aria-disabled={busy}
-              onClick={event => {
-                if (locked.current) return;
-                if (event.detail === 0) keyboardSwitch.current = { id: event.currentTarget.id, checked: status === 'open' };
-                void act(() => changeQuestion(q.id, status === 'open' ? 'resolved' : 'open'));
-              }}>
-              <span className={styles.switchTrack} aria-hidden="true" />
-              <span id={'status-label-' + q.id}>{status === 'open' ? 'Open' : 'Resolved'}</span>
-            </button>
-            {status === 'resolved' && <QuestionAnswer question={q} disabled={busy} />}
+            <div className={styles.questionActions}>
+              <button type="button" role="switch" id={'question-status-' + q.id} className={styles.statusSwitch}
+                aria-label="Open or Resolved" aria-checked={status === 'resolved'}
+                aria-describedby={'question-' + q.id + ' status-label-' + q.id} aria-disabled={busy}
+                onClick={event => {
+                  if (locked.current) return;
+                  if (event.detail === 0) keyboardSwitch.current = { id: event.currentTarget.id, checked: status === 'open' };
+                  void act(() => changeQuestion(q.id, status === 'open' ? 'resolved' : 'open'));
+                }}>
+                <span className={styles.switchTrack} aria-hidden="true" />
+                <span id={'status-label-' + q.id}>{status === 'open' ? 'Open' : 'Resolved'}</span>
+              </button>
+              <QuestionAnswer question={q} disabled={busy} />
+            </div>
             <button type="button" className="btn-link" disabled={busy}
               onClick={() => void act(async () => {
                 const removal = await changeQuestion(q.id, 'remove');

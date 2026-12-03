@@ -1,5 +1,5 @@
 import { toLocalDate } from './clock';
-import type { Lesson, LessonNote } from './types';
+import type { Cancellation, Lesson, LessonNote } from './types';
 
 export function isCalendarDate(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -21,25 +21,42 @@ export function shiftMonth(month: string, offset: number): string {
   return date.toISOString().slice(0, 7);
 }
 
-export function noteDate(note: LessonNote, lessons: ReadonlyMap<string, Lesson>): string {
-  return lessons.get(note.lessonId)?.date || note.date || toLocalDate(new Date(note.createdAt));
+type NoteArchives = ReadonlyMap<string, Cancellation>;
+
+export function indexNoteArchives(cancellations: Cancellation[]): NoteArchives {
+  const archives = new Map<string, Cancellation>();
+  for (const event of cancellations) {
+    if (event.archiveNoteId) archives.set(event.archiveNoteId, event);
+  }
+  return archives;
 }
 
-export function sortLessonNotes(notes: LessonNote[], lessons: Map<string, Lesson>): LessonNote[] {
+function cancellationFor(note: LessonNote, archives?: NoteArchives) {
+  const event = archives?.get(note.id);
+  return note.kind === 'cancelled' && event?.lessonId === note.lessonId ? event : undefined;
+}
+
+export function noteDate(note: LessonNote, lessons: ReadonlyMap<string, Lesson>, archives?: NoteArchives): string {
+  return cancellationFor(note, archives)?.sessionDate || lessons.get(note.lessonId)?.date || note.date || toLocalDate(new Date(note.createdAt));
+}
+
+export function noteTime(note: LessonNote, lessons: ReadonlyMap<string, Lesson>, archives?: NoteArchives): string {
+  return cancellationFor(note, archives)?.sessionTime || lessons.get(note.lessonId)?.time || '';
+}
+
+export function sortLessonNotes(notes: LessonNote[], lessons: ReadonlyMap<string, Lesson>, archives?: NoteArchives): LessonNote[] {
   return [...notes].sort((a, b) => {
-    const first = lessons.get(a.lessonId);
-    const second = lessons.get(b.lessonId);
-    return noteDate(b, lessons).localeCompare(noteDate(a, lessons)) ||
-      (second?.time || '').localeCompare(first?.time || '') ||
+    return noteDate(b, lessons, archives).localeCompare(noteDate(a, lessons, archives)) ||
+      noteTime(b, lessons, archives).localeCompare(noteTime(a, lessons, archives)) ||
       b.createdAt - a.createdAt || a.id.localeCompare(b.id);
   });
 }
 
-export function filterLessonNotes(notes: LessonNote[], lessons: Map<string, Lesson>, date: string, lessonId = '') {
+export function filterLessonNotes(notes: LessonNote[], lessons: ReadonlyMap<string, Lesson>, date: string, lessonId = '', archives?: NoteArchives) {
   return notes.filter(note => {
     if (lessonId && note.lessonId !== lessonId) return false;
     if (date === 'cancelled') return note.kind === 'cancelled';
-    return !date || noteDate(note, lessons) === date;
+    return !date || noteDate(note, lessons, archives) === date;
   });
 }
 

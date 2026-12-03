@@ -9,7 +9,7 @@ export function returnLabel(path: string): string {
   if (/^\/notes\/[^/]+\/concept$/.test(pathname)) return 'Back to Related Concept';
   if (pathname === '/notes/new') return 'Back to Create a Note';
   if (/^\/notes\/[^/]+$/.test(pathname)) return 'Back to Lesson Note';
-  if (pathname === '/questions/new') return 'Back to Coach Question';
+  if (pathname === '/questions/new') return 'Back to My Question';
   if (pathname === '/questions') return 'Back to My Questions';
   return 'Back to Notes';
 }

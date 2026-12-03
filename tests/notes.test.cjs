@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { isCalendarDate, monthDays, shiftMonth, filterLessonNotes, sortLessonNotes, noteTextError } = require('../src/lib/noteViews');
+const { isCalendarDate, monthDays, shiftMonth, filterLessonNotes, sortLessonNotes, noteDate, noteTime, indexNoteArchives, noteTextError } = require('../src/lib/noteViews');
 const { safeReturn, withReturn } = require('../src/lib/navigation');
 const { returnLabel } = require('../src/lib/navigation-label');
 
@@ -35,6 +35,23 @@ test('cancelled personal notes may be blank and regular notes require meaningful
   assert.ok(noteTextError('regular', ' \t\n '));
   assert.equal(noteTextError('regular', 'Keep the racket high.'), '');
   assert.equal(noteTextError('cancelled', ''), '');
+});
+
+test('cancelled notes display, filter and sort by the archived session date and time', () => {
+  const lessons = new Map([['moved', { date: '2026-11-24', time: '18:00' }], ['other', { date: '2026-11-03', time: '14:00' }]]);
+  const archive = { id: 'archive', kind: 'cancelled', lessonId: 'moved', createdAt: 1 };
+  const regular = { id: 'regular', kind: 'regular', lessonId: 'moved', createdAt: 1 };
+  const earlier = { id: 'earlier', kind: 'regular', lessonId: 'other', createdAt: 1 };
+  const archives = indexNoteArchives([{ archiveNoteId: 'archive', lessonId: 'moved', sessionDate: '2026-11-03', sessionTime: '09:00' }]);
+  const notes = [archive, regular, earlier];
+  assert.equal(noteDate(archive, lessons, archives), '2026-11-03');
+  assert.equal(noteTime(archive, lessons, archives), '09:00');
+  assert.deepEqual(sortLessonNotes(notes, lessons, archives), [regular, earlier, archive]);
+  assert.deepEqual(filterLessonNotes(notes, lessons, '2026-11-03', 'moved', archives), [archive]);
+  assert.deepEqual(filterLessonNotes(notes, lessons, '2026-11-24', 'moved', archives), [regular]);
+  assert.deepEqual(filterLessonNotes(notes, lessons, 'cancelled', 'moved', archives), [archive]);
+  assert.equal(noteDate(archive, lessons), '2026-11-24');
+  assert.equal(noteTime(archive, lessons), '18:00');
 });
 
 test('return from a topic or historical note preserves the exact initiating Notes query', () => {

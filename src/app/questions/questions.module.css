@@ -1,17 +1,24 @@
-.row {
+.questionCard {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: start;
-  gap: .65rem;
+  gap: .5rem;
+  margin-bottom: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--court);
+  border-radius: .75rem;
   overflow-wrap: anywhere;
 }
 
-.row h3 { white-space: pre-wrap; }
-.source, .scope { font-size: .9375rem; }
+.questionCard h3 { white-space: pre-wrap; }
+.source, .scope, .answerNotice { font-size: .9375rem; }
 .scope { margin-bottom: .75rem; }
 
-.answer { width: 100%; }
-.answerActions { display: flex; flex-wrap: wrap; gap: .4rem 1.3rem; }
-.answerActions button { min-height: 2.75rem; }
+.questionActions { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1rem; width: 100%; }
+.questionActions > button, .questionCard > button { min-height: 2.75rem; }
+.questionActions > button[aria-expanded]:enabled { text-decoration: underline; }
+.questionActions > button[aria-expanded="true"] { font-weight: 600; }
+.answerForm, .answerNotice { width: 100%; }
 .answerText { white-space: pre-wrap; }
 .answerText strong { display: block; }
 .answerForm {
@@ -19,7 +26,6 @@
   gap: .85rem;
   padding: .75rem 0 1rem;
 }
-
 .statusSwitch {
   display: inline-flex;
   align-items: center;
@@ -86,7 +92,7 @@
   margin: .75rem .95rem;
   padding: 0;
   background: transparent;
-  color: var(--court);
+  color: #65736b;
   font: inherit;
   font-style: italic;
   text-align: left;

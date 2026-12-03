@@ -36,6 +36,7 @@ function database(initial) {
             table.set(key, structuredClone(row));
           }),
           delete: key => write(table => { table.delete(String(key)); }),
+          clear: () => write(table => { table.clear(); }),
         };
       };
       const done = ready.then(draft => new Promise((resolve, reject) => {

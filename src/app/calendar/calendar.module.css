@@ -7,10 +7,20 @@
 
 .month h2 { margin: 0; text-align: center; }
 
+.pageHeading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1.25rem; }
+.pageHeading h1 { margin: 0; }
+.pageHeading a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+
+.recordSection + .recordSection {
+  margin-block-start: .5rem;
+  border-block-start: 1px solid color-mix(in srgb, var(--court) 55%, var(--paper));
+}
+
+.grid, .legend { --completed-background: #a4d9a8; }
+
 .legend, .legend > span {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
 }
 
 .grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .125rem; }
@@ -35,17 +45,23 @@
   cursor: pointer;
 }
 
-.grid .completed { background: var(--court); color: var(--paper); }
-.grid .multiple { background: #294e85; color: var(--paper); }
+.grid .completed, .completionMark { background: var(--completed-background); color: var(--court); }
 @media (hover: hover) { .day:hover { border-color: currentColor; text-decoration: underline; } }
 
-.grid .day[aria-current="date"] { border-color: var(--court); text-decoration: underline; text-underline-offset: .12em; }
-.markers { display: flex; justify-content: center; gap: .15rem; min-height: .35rem; margin-top: .12rem; }
-.completedMark, .scheduledMark, .noteMark, .doubleMark { display: inline-block; width: .36rem; height: .36rem; }
-.completedMark, .doubleMark { border-radius: 50%; background: currentColor; }
+.grid .day[aria-current="date"] {
+  border-color: transparent;
+  font-size: 1.25rem;
+  text-decoration: underline;
+  text-underline-offset: .12em;
+}
+.markers { display: flex; align-items: center; justify-content: center; gap: .15rem; min-height: .75rem; margin-top: .12rem; }
+.completedMark, .scheduledMark { display: inline-block; width: .36rem; height: .36rem; }
+.completedMark { border-radius: 50%; background: currentColor; }
 .scheduledMark { border: 1px solid currentColor; border-radius: 50%; }
-.doubleMark { margin-right: .55rem; box-shadow: .55rem 0 currentColor; color: #294e85; }
-.noteMark { border: 1px solid currentColor; }
-.legend { gap: .3rem 1rem; margin: .7rem 0 1.4rem; font-size: .9375rem; }
+.completionMark { display: inline-flex; align-items: center; gap: .15rem; border-radius: 50px; }
+.noteMark { display: block; width: .75rem; height: .75rem; flex: none; }
+.legend { flex-wrap: wrap; gap: .3rem 1rem; margin: .7rem 0 1.4rem; font-size: .9375rem; }
 .legend > span { gap: .4rem; }
+.legend .completionMark { padding: .25rem .35rem; }
 .legend i { width: .5rem; height: .5rem; }
+.legend .noteMark { width: 1rem; height: 1rem; }
