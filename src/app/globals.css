@@ -33,7 +33,7 @@ body {
 }
 
 .app-masthead { display: flex; align-items: center; padding-top: 1rem; min-height: calc(1rem + 44px); }
-body:has(.pilot-masthead):not(:has([data-navigation-pending])) > .app-masthead { display: none; }
+body:has(.pilot-masthead):not(:has([data-navigation-pending])) .app-masthead { display: none; }
 
 .pilot-wordmark {
   display: inline-flex;
@@ -166,6 +166,102 @@ button { font: inherit; border-radius: 50px; }
   overflow: auto;
 }
 .delete-dialog::backdrop { background: rgb(10 32 23 / 45%); }
+
+.device-frame, .device-screen { display: contents; }
+.device-status { display: none; }
+
+@media screen and (min-width: 900px) and (hover: hover) and (pointer: fine) {
+  :root { scrollbar-gutter: auto; }
+  body {
+    --device-width: clamp(23.5rem, 52dvh, 27rem);
+    --device-height: min(54rem, calc(100dvh - clamp(1rem, 6dvh, 3.5rem)));
+    --bezel: 8px;
+    --top-rim: 15px;
+    --status-height: 1.875rem;
+    --screen-radius: 32px;
+    display: grid;
+    place-items: center;
+    min-height: 100dvh;
+    background: radial-gradient(ellipse at 50% 36%, #f7f9f5, #e7ece7);
+  }
+  .device-frame {
+    display: grid;
+    grid-template-rows: var(--status-height) minmax(0, 1fr);
+    position: relative;
+    /* Anchor the fixed tabs and navigation feedback to the phone. */
+    transform: translateZ(0);
+    width: var(--device-width);
+    height: var(--device-height);
+    padding: var(--top-rim) var(--bezel) var(--bezel);
+    border-radius: calc(var(--screen-radius) + var(--bezel));
+    background: #222725;
+    box-shadow: inset 0 0 0 1px #5a615c, inset 0 0 0 3px #373d39,
+      0 18px 40px -18px rgb(16 32 23 / 40%);
+  }
+  .device-frame::before, .device-frame::after {
+    content: '';
+    position: absolute;
+    pointer-events: none;
+    border-radius: 4px;
+  }
+  .device-frame::before {
+    width: 2.5rem;
+    height: 3px;
+    top: 6px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: #111513;
+  }
+  .device-frame::after {
+    right: -2px;
+    top: 27%;
+    width: 2px;
+    height: 7%;
+    background: #484f4b;
+  }
+  .device-status {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: .2rem 1.55rem 0;
+    border-radius: var(--screen-radius) var(--screen-radius) 0 0;
+    background: var(--paper);
+    color: #202623;
+    font-size: .8125rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+  }
+  .device-indicators { display: flex; align-items: center; gap: .35rem; }
+  .device-screen {
+    display: block;
+    height: 100%;
+    overflow: auto;
+    overscroll-behavior: contain;
+    border-radius: 0 0 var(--screen-radius) var(--screen-radius);
+    background: var(--paper);
+    scrollbar-width: none;
+  }
+  .device-screen:has(.tab-bar) { scroll-padding-bottom: var(--tab-height); }
+  .device-screen .pilot-screen { min-height: 100%; }
+  .device-screen .tab-bar {
+    inset: auto var(--bezel) var(--bezel);
+    border-radius: 0 0 var(--screen-radius) var(--screen-radius);
+    padding-inline: .5rem;
+  }
+  .device-screen [data-navigation-pending] {
+    inset: calc(var(--top-rim) + var(--status-height) + 5.75rem) var(--bezel) auto;
+  }
+  .device-screen .delete-dialog {
+    max-width: calc(var(--device-width) - 3rem);
+    max-height: calc(var(--device-height) - 3rem);
+  }
+  .device-screen .delete-dialog::backdrop {
+    clip-path: inset(calc((100dvh - var(--device-height)) / 2 + var(--top-rim))
+      calc((100vw - var(--device-width)) / 2 + var(--bezel))
+      calc((100dvh - var(--device-height)) / 2 + var(--bezel)) round var(--screen-radius));
+  }
+}
 .delete-dialog h2 { margin: 0 0 .5rem; }
 .delete-dialog p { white-space: pre-line; }
 .delete-dialog .action-stack { margin-top: 1.25rem; }

@@ -31,9 +31,12 @@ const routes = [
 
 function geometry() {
   const page = document.querySelector('main.page-content');
+  const screen = document.querySelector('.device-screen');
+  const framed = Boolean(screen?.clientHeight);
+  const statusBar = document.querySelector('.device-status');
   const rect = el => {
     const { x, y, right, bottom, width } = el.getBoundingClientRect();
-    return { x, y: y + scrollY, right, bottom, width };
+    return { x, y: y + (framed ? screen.scrollTop : scrollY), right, bottom, width };
   };
   const logos = [...document.querySelectorAll('.pilot-wordmark')].filter(el => el.getClientRects().length);
   const frame = rect(page), title = rect(page.querySelector('h1'));
@@ -48,13 +51,35 @@ function geometry() {
   const headingLayout = page.matches('.recovery-screen, .pilot-detail') ? 'special' :
     page.firstElementChild?.matches('.back-link') ? 'back' : 'plain';
   return { frame, title, firstContent: firstContent && rect(firstContent), logos: logos.map(rect), nav: nav && rect(nav),
-    path: location.pathname, headingLayout, height: innerHeight, overflow: document.documentElement.scrollWidth > innerWidth, escaped };
+    path: location.pathname, headingLayout, framed, statusVisible: Boolean(statusBar?.getClientRects().length),
+    viewportBottom: framed ? rect(screen).bottom : innerHeight,
+    overflow: document.documentElement.scrollWidth > innerWidth || (framed && screen.scrollWidth > screen.clientWidth), escaped };
 }
 
 async function runJournalLayoutCases(p) {
   const failures = [];
+  await p.go('/calendar');
+  await p.wait(() => Boolean(document.querySelector('button[aria-label="Next month"]')));
+  for (const [width, touch] of [[899, false], [1024, true]]) {
+    await p.call('Emulation.setDeviceMetricsOverride', { width, height: 768, deviceScaleFactor: 1, mobile: touch });
+    await p.call('Emulation.setTouchEmulationEnabled', { enabled: touch });
+    const { framed, statusVisible, nav, viewportBottom } = await p.evaluate(geometry);
+    assert.ok(!framed && !statusVisible && Math.abs(nav.bottom - viewportBottom) <= 1,
+      'Narrow windows and touch tablets should use the full viewport at ' + width + 'px');
+  }
+  await p.call('Emulation.setTouchEmulationEnabled', { enabled: false });
   for (const width of [320, 1100]) {
     await p.call('Emulation.setDeviceMetricsOverride', { width, height: 830, deviceScaleFactor: 1, mobile: width < 500 });
+    if (width === 1100) {
+      await p.wait(() => {
+        const bar = document.querySelector('.device-status');
+        const clock = bar?.querySelector('time');
+        const stamp = Date.parse(clock?.dateTime);
+        return Math.abs(Date.now() - stamp) < 60_000 &&
+          clock.textContent === new Date(stamp).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) &&
+          ['wifi', 'battery'].every(name => bar.querySelector('[data-indicator="' + name + '"]')?.getClientRects().length);
+      });
+    }
     let baseline, views = 0;
     const headingTop = new Map();
     const issues = [];
@@ -65,6 +90,7 @@ async function runJournalLayoutCases(p) {
       baseline ||= measure;
       const differs = (a, b) => Math.abs(a - b) > 1;
       const { frame, title, logos, nav } = measure;
+      if (measure.framed !== (width === 1100) || measure.statusVisible !== measure.framed) issues.push(name + ': desktop frame or status bar visibility');
       if (logos.length !== 1 || differs(logos[0].x, baseline.title.x) || differs(logos[0].y, baseline.logos[0].y)) issues.push(name + ': masthead ' + JSON.stringify(logos));
       if (differs(frame.x, baseline.frame.x) || differs(frame.right, baseline.frame.right) || differs(title.x, baseline.title.x)) issues.push(name + ': content edges');
       if (measure.headingLayout !== 'special') {
@@ -73,7 +99,7 @@ async function runJournalLayoutCases(p) {
       }
       const fullScreenForm = /^\/(?:notes\/new|questions\/new|lessons\/(?:new|[^/]+\/(?:reschedule|cancel)))$/.test(measure.path);
       if (Boolean(nav) === fullScreenForm) issues.push(name + ': navigation visibility');
-      if (nav && (differs(nav.x, frame.x) || differs(nav.right, frame.right) || differs(nav.bottom, measure.height))) issues.push(name + ': navigation');
+      if (nav && (differs(nav.x, frame.x) || differs(nav.right, frame.right) || differs(nav.bottom, measure.viewportBottom))) issues.push(name + ': navigation');
       if (measure.overflow || measure.escaped.length) issues.push(name + ': overflow ' + measure.escaped.join(', '));
       if (['/calendar', '/records', '/notes', '/questions'].includes(name) &&
           (differs(title.y, baseline.title.y) || differs(measure.firstContent.y, baseline.firstContent.y))) issues.push(name + ': primary tab vertical alignment');

@@ -3,6 +3,7 @@ import './globals.css';
 import './note-pilot.css';
 import StorageGate from '@/components/StorageGate';
 import BottomNav from '@/components/BottomNav';
+import DeviceFrame from '@/components/DeviceFrame';
 import PilotWordmark from '@/components/PilotWordmark';
 import { AppNavigation, NavigationContent } from '@/components/AppNavigation';
 
@@ -20,8 +21,10 @@ export default function RootLayout({
     <html lang="en">
       <body>
         <AppNavigation>
-          <header className="app-masthead"><PilotWordmark /></header>
-          <StorageGate><NavigationContent>{children}</NavigationContent><BottomNav /></StorageGate>
+          <DeviceFrame>
+            <header className="app-masthead"><PilotWordmark /></header>
+            <StorageGate><NavigationContent>{children}</NavigationContent><BottomNav /></StorageGate>
+          </DeviceFrame>
         </AppNavigation>
       </body>
     </html>

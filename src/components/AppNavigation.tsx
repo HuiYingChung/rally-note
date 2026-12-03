@@ -6,12 +6,49 @@ import { createContext, Suspense, useCallback, useContext, useEffect, useLayoutE
 import { destinationLabel } from '@/lib/navigation-label';
 import styles from './AppNavigation.module.css';
 
-type Navigate = (href: string, action: () => void) => void;
+type Navigate = (href: string, action: () => void, scroll?: boolean) => void;
 const Navigation = createContext<Navigate>((_, action) => action());
 const VisibleDestination = createContext('');
 
 function routeKey(pathname: string, search: URLSearchParams | { toString(): string }) {
   return pathname + (search.toString() ? '?' + search.toString() : '');
+}
+
+function framedScreen() {
+  const screen = document.querySelector<HTMLElement>('.device-screen');
+  return screen?.clientHeight ? screen : null;
+}
+
+let fallbackEntryCount = 0;
+
+function historyEntryKey(): string {
+  const browser = window as Window & { navigation?: { currentEntry?: { key: string } } };
+  const key = browser.navigation?.currentEntry?.key ?? history.state?.rallyNoteScrollEntry;
+  if (key) return key;
+  const id = performance.timeOrigin + '-' + ++fallbackEntryCount;
+  history.replaceState({ ...history.state, rallyNoteScrollEntry: id }, '');
+  return id;
+}
+
+function restoreFrameScroll(screen: HTMLElement, top: number) {
+  const events = new AbortController();
+  const observer = new MutationObserver(apply);
+  const frame = requestAnimationFrame(apply);
+  function stop() {
+    cancelAnimationFrame(frame);
+    observer.disconnect();
+    events.abort();
+  }
+  function apply() {
+    screen.scrollTop = top;
+    if (Math.abs(screen.scrollTop - top) <= 1) stop();
+    // A journal page may still be waiting for IndexedDB to fill its contents.
+    else observer.observe(screen, { childList: true, subtree: true });
+  }
+  for (const event of ['wheel', 'pointerdown', 'keydown']) {
+    window.addEventListener(event, stop, { passive: true, signal: events.signal });
+  }
+  return stop;
 }
 
 function CommitObserver({ commit }: { commit: (key: string) => void }) {
@@ -27,15 +64,37 @@ export function AppNavigation({ children }: { children: ReactNode }) {
   const [historyTarget, setHistoryTarget] = useState('');
   const [showProgress, setShowProgress] = useState(false);
   const committed = useRef('');
+  const entry = useRef('');
+  const positions = useRef(new Map<string, number>());
+  const nextScroll = useRef<{ route: string; top: number } | null>(null);
+  const stopRestoring = useRef<(() => void) | undefined>(undefined);
   const target = historyTarget || (pending ? requested : '');
-  const navigate = useCallback<Navigate>((href, action) => {
+  const navigate = useCallback<Navigate>((href, action, scroll) => {
     const url = new URL(href, location.href);
+    const route = routeKey(url.pathname, url.searchParams);
+    const screen = framedScreen();
+    stopRestoring.current?.();
+    nextScroll.current = null;
+    if (screen) {
+      positions.current.set(historyEntryKey(), screen.scrollTop);
+      if (route !== committed.current && (scroll === false || !url.hash)) {
+        nextScroll.current = { route, top: scroll === false ? screen.scrollTop : 0 };
+      }
+    }
     setHistoryTarget('');
-    setRequested(routeKey(url.pathname, url.searchParams));
+    setRequested(route);
     startTransition(action);
   }, []);
   const commit = useCallback((key: string) => {
     committed.current = key;
+    const screen = framedScreen();
+    if (screen) {
+      entry.current = historyEntryKey();
+      if (nextScroll.current?.route === key) {
+        stopRestoring.current = restoreFrameScroll(screen, nextScroll.current.top);
+      }
+    }
+    nextScroll.current = null;
     setHistoryTarget('');
   }, []);
 
@@ -43,12 +102,26 @@ export function AppNavigation({ children }: { children: ReactNode }) {
     // Capture forms handle their own back-button guard before this listener.
     function pop() {
       const target = routeKey(location.pathname, new URLSearchParams(location.search));
+      const screen = framedScreen();
+      stopRestoring.current?.();
+      nextScroll.current = null;
+      if (screen) {
+        const destinationEntry = historyEntryKey();
+        if (entry.current && entry.current !== destinationEntry) positions.current.set(entry.current, screen.scrollTop);
+        entry.current = destinationEntry;
+        const saved = positions.current.get(entry.current);
+        if (saved !== undefined || (!location.hash && target !== committed.current)) {
+          if (target === committed.current) stopRestoring.current = restoreFrameScroll(screen, saved ?? 0);
+          else nextScroll.current = { route: target, top: saved ?? 0 };
+        }
+      }
       setHistoryTarget(target === committed.current ? '' : target);
     }
     function restore() { setHistoryTarget(''); }
     window.addEventListener('popstate', pop);
     window.addEventListener('pageshow', restore);
     return () => {
+      stopRestoring.current?.();
       window.removeEventListener('popstate', pop);
       window.removeEventListener('pageshow', restore);
     };
@@ -87,8 +160,8 @@ export function useAppRouter() {
   const navigate = useContext(Navigation);
   return useMemo(() => ({
     ...router,
-    push: (href: string, options?: Parameters<typeof router.push>[1]) => navigate(href, () => router.push(href, options)),
-    replace: (href: string, options?: Parameters<typeof router.replace>[1]) => navigate(href, () => router.replace(href, options)),
+    push: (href: string, options?: Parameters<typeof router.push>[1]) => navigate(href, () => router.push(href, options), options?.scroll),
+    replace: (href: string, options?: Parameters<typeof router.replace>[1]) => navigate(href, () => router.replace(href, options), options?.scroll),
   }), [router, navigate]);
 }
 
