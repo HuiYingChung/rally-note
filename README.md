@@ -2,7 +2,7 @@
 
 [Try the live prototype](https://badminton-rally-note.vercel.app/calendar)
 
-RallyNote is a mobile-first badminton lesson journal with an optional AI tutor powered by IBM watsonx.ai.
+RallyNote is a mobile-first badminton lesson journal with an optional AI Tutor powered by IBM watsonx.ai.
 
 ## Why I built it
 
@@ -10,11 +10,11 @@ Between lessons, it’s easy to forget a coach’s feedback or lose track of wha
 
 ## Design and outcome
 
-I mapped user stories and flows to shape the journal, then developed mobile wireframes and a [Figma prototype](https://www.figma.com/proto/rVE4RFUQfcHEc063YnrPlr/Badminton-App?page-id=65%3A406&node-id=65-410&starting-point-node-id=65%3A410). I ran usability tests on the working app and used the findings to refine the design.
+I mapped user stories and flows, then developed mobile wireframes and a [Figma prototype](https://www.figma.com/proto/rVE4RFUQfcHEc063YnrPlr/Badminton-App?page-id=65%3A406&node-id=65-410&starting-point-node-id=65%3A410). I refined the working app through usability testing.
 
-Players can manage lessons, revisit practice notes and prepare questions for their coach. With watsonx.ai, they can turn a reflection into an editable note or get a suggested focus for their next lesson.
+I first designed the note-taking flow to use IBM watsonx.ai only for summaries. Today, watsonx.ai powers the AI Tutor. When a player starts a reflection, the tutor asks guided follow-up questions to help them think more deeply about their practice. They can turn that conversation into an editable note.
 
-**Next step.** I’ll test how easily players can revisit coaching feedback and whether AI-assisted notes help them prepare for a lesson.
+Players can also manage lessons, revisit notes and prepare questions for their coach. Next, I’ll test whether the tutor’s questions help players identify what they want to work on next time.
 
 ## Technical overview
 
@@ -43,6 +43,6 @@ flowchart TD
 
 ## Working with AI
 
-**IBM Bob** helped build the journal, local storage, teaching library, mobile interface and tests. It integrated IBM services and built the text tutor. [Build briefs](prompts/) · [Handoff records](docs/bob-runs/)
+**IBM Bob** helped build the journal, local storage, teaching library, mobile interface and tests. It integrated IBM services and built the AI Tutor’s chat interface. [Build briefs](prompts/) · [Handoff records](docs/bob-runs/)
 
 **My role.** I set the product direction, wrote the build briefs and reviewed Bob’s work against my design goals. I used Codex to verify handoffs and implement the revisions I chose after testing. [Verification guide](AGENTS.md#verification-record-for-every-bob-handoff)
