@@ -209,6 +209,19 @@ async function chooseFavoriteTime(p, selector) {
   await p.wait(sel => document.querySelector(sel)?.value === '10:15', selector);
 }
 
+async function checkSampleAction(p, visible) {
+  await p.wait(show => {
+    if (!document.getElementById('add-times')) return false;
+    const clear = document.querySelector('button[aria-label="Clear all data"]');
+    const sample = [...document.querySelectorAll('button')].find(button =>
+      button.textContent.trim() === 'Use sample data' && button.getClientRects().length);
+    if (!clear || !!sample !== show) return false;
+    if (!sample) return true;
+    const left = clear.getBoundingClientRect(), right = sample.getBoundingClientRect();
+    return !sample.disabled && Math.abs(left.top - right.top) <= 1 && left.right <= right.left;
+  }, visible);
+}
+
 async function checkQuestionForm(p, contextual) {
   await p.wait(withSource => {
     const field = document.querySelector('textarea[aria-label="My question"]');
@@ -244,6 +257,8 @@ async function useQuestionExample(p, keyboard) {
 async function scenarios(p) {
   const source = '/notes/note-nov06-doubles';
   const seeded = 'How much space should I leave between my partner and me in defence?';
+  await p.go('/settings');
+  await checkSampleAction(p, false);
   await p.go(source);
   await p.shows('Doubles defence. I kept drifting behind my partner');
   assert.equal(await p.evaluate(() => document.body.innerText.includes('Questions for my coach')), false);
@@ -1202,7 +1217,11 @@ async function deleteAndClear(p, fixture) {
   await p.click('Settings');
   await p.wait(() => [...document.querySelectorAll('button[aria-label="Clear all data"]')].some(button =>
     button.innerText.trim() === 'Clear all data' && getComputedStyle(button).textDecorationLine.includes('underline')));
+  await p.wait(() => document.querySelector('input[aria-label="Coach 1"]')?.value === 'League coach' &&
+    document.querySelector('input[aria-label="Location 1"]')?.value === 'Smoke court' &&
+    document.querySelector('input[aria-label="Time 1"]')?.value === '10:15');
   await p.confirmAction('Clear all data', 'all RallyNote', 'Cancel');
+  await checkSampleAction(p, false);
   await p.go('/questions');
   await p.shows(fixture.openAnswer);
   assert.deepEqual(await cancellationHistory(), history);
@@ -1225,6 +1244,50 @@ async function deleteAndClear(p, fixture) {
   await p.go('/records');
   await p.shows('No lessons match these filters.');
 
+  console.log('PASS Clear all data preserves the journal on dismissal and leaves it empty after confirmation and reload');
+
+  await p.go('/settings');
+  await checkSampleAction(p, true);
+  await p.go('/settings');
+  await checkSampleAction(p, true);
+  await p.click('Use sample data');
+  await p.shows('Sample data added.');
+  await checkSampleAction(p, false);
+  await p.go('/settings');
+  await checkSampleAction(p, false);
+  await p.wait(() => document.getElementById('add-times') &&
+    !document.querySelector('input[aria-label="Coach 1"], input[aria-label="Location 1"], input[aria-label="Time 1"]'));
+  await p.go('/records');
+  await p.shows('Coach Morgan');
+  const restoredLessons = await p.evaluate(() => [...document.querySelectorAll('a.record-row')].map(a => a.pathname));
+  assert.deepEqual(restoredLessons.sort(), ['oct30', 'nov06', 'nov13', 'nov17a', 'nov17b', 'nov20']
+    .map(key => '/lessons/lesson-' + key + '-2026').sort());
+  await openListedDetail('/lessons/lesson-oct30-2026');
+  await p.wait(() => {
+    const note = document.querySelector('a.note-row[href^="/notes/note-oct30-shortserve?"]');
+    if (note) note.click();
+    return !!note;
+  });
+  await p.wait(() => location.pathname === '/notes/note-oct30-shortserve');
+  await p.shows('Practiced short serve, keeping the shuttle low over the net.');
+  await p.go('/notes');
+  await p.shows('Doubles defence. I kept drifting');
+  assert.equal(await p.evaluate(() => document.querySelectorAll('main a.note-row').length), 3);
+  await p.go('/questions');
+  await p.shows('Open (1)');
+  await p.shows('Resolved (1)');
+  await p.shows('How low should my short serve cross the net?');
+  assert.equal(await p.evaluate(answer => document.querySelector('main').innerText.includes(answer), fixture.openAnswer), false);
+  await p.go('/questions?sourceNoteId=note-nov06-doubles');
+  await p.shows('How much space should I leave between my partner and me in defence?');
+  assert.equal(await p.evaluate(() => document.querySelectorAll('main article').length), 1);
+  await p.go('/settings');
+  await p.confirmAction('Clear all data', 'all RallyNote', 'Clear all data');
+  await p.shows('All RallyNote data cleared.');
+  await p.click('Settings');
+  await checkSampleAction(p, true);
+  await p.go('/records');
+  await p.shows('No lessons match these filters.');
   await p.click('Add a Lesson');
   await p.field('#date', '2020-01-15');
   await p.field('#time', '11:00');
@@ -1232,10 +1295,21 @@ async function deleteAndClear(p, fixture) {
   await p.field('#location', 'After reset court');
   await p.click('Save lesson');
   await p.shows('After reset court');
+  await p.go('/settings');
+  await checkSampleAction(p, true);
+  await p.click('Use sample data');
+  await p.shows('Sample data added.');
+  await checkSampleAction(p, false);
   await p.go('/records');
   await p.shows('After reset court');
-  assert.equal(await p.evaluate(() => document.querySelectorAll('a.record-row').length), 1);
-  console.log('PASS Clear all data preserves the journal on dismissal, stays empty after reload on confirmation, and accepts a new lesson');
+  assert.equal(await p.evaluate(() => document.querySelectorAll('a.record-row').length), 7);
+  await p.go('/notes');
+  await p.shows('Doubles defence. I kept drifting');
+  assert.equal(await p.evaluate(() => document.querySelectorAll('main a.note-row').length), 3);
+  await p.go('/questions');
+  await p.shows('Open (1)');
+  await p.shows('Resolved (1)');
+  console.log('PASS Settings offers samples only after a confirmed clear; restoring preserves sample links and post-clear personal records, and hides the action across reloads');
 }
 
 async function main() {

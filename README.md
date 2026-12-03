@@ -31,7 +31,7 @@ The teaching library contains 100 English badminton cards. **Find related concep
 
 RallyNote uses the current time and shows lesson dates in the America/Chicago time zone. When you first open a new journal, it adds past lessons with practice notes and schedules a sample lesson two calendar days ahead. Open any calendar date to see its notes and lessons, write a standalone note or add a lesson. Completed lessons are shaded, and cancelled lessons remain available in Lessons. The journal keeps the saved dates on later visits.
 
-Open **Settings** from the calendar to save up to five coaches, five locations and five lesson times. These choices appear when creating or rescheduling a lesson and when adding a missing lesson while writing a note. Choose a saved coach or location in the same field where you type a new one. Select **Use saved times** to fill in a time, or enter it directly. **Clear all data** is at the bottom of Settings.
+Open **Settings** from the calendar to save up to five coaches, five locations and five lesson times. These choices appear when creating or rescheduling a lesson and when adding a missing lesson while writing a note. Choose a saved coach or location in the same field where you type a new one. Select **Use saved times** to fill in a time, or enter it directly. After you confirm **Clear all data**, Settings shows **Use sample data**. Choose it to restore the original six lessons, three notes and two questions. The option then disappears. Personal records stay deleted.
 
 ## Checks
 

@@ -3,7 +3,8 @@ const assert = require('node:assert/strict');
 const { database } = require('./memory-database.cjs');
 const dbApi = require('../src/lib/db');
 const { reviewedTeachingCards } = require('../src/lib/knowledge');
-const { seedIfNeeded } = require('../src/lib/seed');
+const { seedIfNeeded, canRestoreSampleData, restoreSampleData } = require('../src/lib/seed');
+const { clearAllData, journalResetKey } = require('../src/lib/clear-all-data');
 
 const marker = 'phase1-seed-v2';
 const legacyMarker = 'rally-note-seeded-v1';
@@ -13,7 +14,7 @@ const serve = 'topic-shortserve';
 function setup(t, initial = {}, legacyFlag = false) {
   const db = database({
     appMeta: [], lessons: [], lessonNotes: [], coachQuestions: [], noteQuestionLinks: [],
-    cancellations: [], teachingCards: [], ...initial,
+    cancellations: [], teachingCards: [], workingState: [], ...initial,
   });
   t.mock.method(dbApi, 'getDB', async () => db);
   const prior = Object.getOwnPropertyDescriptor(globalThis, 'window');
@@ -176,6 +177,93 @@ test('a failed first initialization rolls back so the same journal can retry', a
   await seedIfNeeded();
   assert.ok(db.state.appMeta.has(marker));
   assert.equal(db.state.lessonNotes.size, 3);
+});
+
+test('only an explicit restore after clearing brings back the built-in examples', async t => {
+  t.mock.method(Date, 'now', () => Date.parse('2027-03-14T05:30:00Z'));
+  const { state } = setup(t, {
+    appMeta: [{ id: 'rally-note:favorite-coaches', favorites: ['My coach'] }],
+    lessons: [lesson('private-lesson')], lessonNotes: [note('private-note', 'My practice')],
+    coachQuestions: [question('private-question', 'private-note')], workingState: [{ id: 'private-draft' }],
+  });
+  assert.equal(await canRestoreSampleData(), false);
+  assert.equal(await restoreSampleData(), false);
+  assert.equal(state.lessons.size, 1);
+  await clearAllData();
+  assert.equal(await canRestoreSampleData(), true);
+  const revision = await seedIfNeeded();
+  assert.ok(revision);
+  assert.equal(state.lessons.size, 0);
+  assert.equal(state.lessonNotes.size, 0);
+  assert.equal(await canRestoreSampleData(), true);
+  const outcomes = await Promise.all([restoreSampleData(), restoreSampleData()]);
+  assert.deepEqual(outcomes.sort(), [false, true]);
+  assert.equal(state.lessons.size, 6);
+  assert.equal(state.lessonNotes.size, 3);
+  assert.equal(state.coachQuestions.size, 2);
+  assert.equal(state.noteQuestionLinks.size, 2);
+  assert.equal(state.lessons.get('lesson-nov20-2026').date, '2027-03-15');
+  assert.equal(state.lessons.has('private-lesson'), false);
+  assert.equal(state.lessonNotes.has('private-note'), false);
+  assert.equal(state.coachQuestions.has('private-question'), false);
+  assert.equal(state.workingState.size, 0);
+  assert.equal(state.appMeta.has('rally-note:favorite-coaches'), false);
+  assert.equal(state.appMeta.get(journalResetKey).revision, revision);
+  assert.equal(await canRestoreSampleData(), false);
+  state.lessonNotes.delete('note-nov13-lift');
+  assert.equal(await seedIfNeeded(), revision);
+  assert.equal(state.lessonNotes.has('note-nov13-lift'), false);
+  assert.equal(await restoreSampleData(), false);
+  await clearAllData();
+  assert.equal(await canRestoreSampleData(), true);
+  assert.equal(await restoreSampleData(), true);
+  assert.equal(state.lessonNotes.size, 3);
+  assert.equal(await canRestoreSampleData(), false);
+});
+
+test('restoring samples preserves personal records, links, favorites and drafts created after a clear', async t => {
+  const personalQuestion = question('private-question', 'private-note');
+  const personalLesson = lesson('private-lesson');
+  const personalNote = note('private-note', 'My later notes', { lessonId: personalLesson.id });
+  const personalLink = { noteId: personalNote.id, questionId: personalQuestion.id, wording: personalQuestion.wording, status: personalQuestion.status };
+  const favourite = { id: 'rally-note:favorite-times', favorites: ['09:00'] };
+  const reset = { id: journalResetKey, revision: 'old-clear' };
+  const draft = { id: 'new-draft', originalText: 'Private draft' };
+  const { state } = setup(t, {
+    appMeta: [reset, favourite], lessons: [personalLesson],
+    lessonNotes: [personalNote], coachQuestions: [personalQuestion],
+    noteQuestionLinks: [personalLink], workingState: [draft],
+  });
+  assert.equal(await restoreSampleData(), true);
+  assert.deepEqual(state.appMeta.get(favourite.id), favourite);
+  assert.deepEqual(state.appMeta.get(reset.id), reset);
+  assert.deepEqual(state.workingState.get(draft.id), draft);
+  assert.deepEqual(state.lessons.get(personalLesson.id), personalLesson);
+  assert.deepEqual(state.lessonNotes.get(personalNote.id), personalNote);
+  assert.deepEqual(state.coachQuestions.get(personalQuestion.id), personalQuestion);
+  assert.deepEqual(state.noteQuestionLinks.get(String([personalNote.id, personalQuestion.id])), personalLink);
+  assert.equal(state.lessons.size, 7);
+  assert.equal(state.lessonNotes.size, 4);
+  assert.equal(state.coachQuestions.size, 3);
+  assert.equal(state.noteQuestionLinks.size, 3);
+  const saved = structuredClone(state);
+  assert.equal(await restoreSampleData(), false);
+  assert.deepEqual(state, saved);
+});
+
+test('a failed explicit restore rolls back examples and retains personal data for retry', async t => {
+  const db = setup(t, { appMeta: [{ id: journalResetKey, revision: 'earlier-version-clear' }], lessons: [lesson('private-lesson')] });
+  assert.equal(await canRestoreSampleData(), true);
+  const saved = structuredClone(db.state);
+  db.failWrite = 'noteQuestionLinks';
+  await assert.rejects(restoreSampleData(), /Write failed/);
+  assert.deepEqual(db.state, saved);
+  assert.equal(await canRestoreSampleData(), true);
+  db.failWrite = '';
+  assert.equal(await restoreSampleData(), true);
+  assert.equal(db.state.lessons.size, 7);
+  assert.equal(db.state.noteQuestionLinks.size, 2);
+  assert.equal(await canRestoreSampleData(), false);
 });
 
 function cancelledLesson(id) {
