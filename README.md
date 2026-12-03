@@ -12,7 +12,7 @@ I originally planned to use IBM watsonx.ai to summarize players’ notes after a
 
 I developed user stories, mapped flows, and turned mobile wireframes into a [Figma prototype](https://www.figma.com/proto/rVE4RFUQfcHEc063YnrPlr/Badminton-App?page-id=65%3A406&node-id=65-410&starting-point-node-id=65%3A410). I tested the working app in two think-aloud sessions with a player and a parent who attends lessons. Their feedback guided revisions to note-taking and the lesson calendar.
 
-### What players can do today
+### What users can do today
 
 - **Manage lessons.** Schedule, reschedule or cancel a session and see upcoming and completed lessons in the calendar and lesson history.
 - **Reflect after practice.** Write a note on any date or use the optional AI Tutor. In draft review, players can distinguish their own observations, reported coach feedback and optional AI suggestions before saving.
