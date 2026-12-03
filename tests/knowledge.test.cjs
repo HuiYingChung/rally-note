@@ -75,6 +75,13 @@ test('Chinese and mixed notes distinguish the stroke, the next movement and the 
   assert.deepEqual(checkCoachQuestion(measurement), { outcome: 'insufficient_evidence' });
 });
 
+test('a linked question about spacing between defenders finds doubles defensive formation', () => {
+  const question = 'How much space should I leave between my partner and me in defence?';
+  for (const text of [question, question + '\nThis is the answer.']) {
+    assert.equal(relatedCards(text)[0]?.id, 'topic-doublesdefence');
+  }
+});
+
 test('generic footwork and alternating feet suggest movement rhythm without identifying a particular drill', () => {
   for (const text of ['footwork', 'foot work', 'I practiced my footwork', 'Today we worked on our foot work.',
     'I want to improve my footwork.', 'During foot work practice I alternated my feet on each beat.']) {

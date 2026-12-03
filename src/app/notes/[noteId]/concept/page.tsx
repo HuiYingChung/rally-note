@@ -4,6 +4,7 @@ import Link from '@/components/AppNavigation';
 import PagerButton from '@/components/PagerButton';
 import { useParams, usePathname, useSearchParams } from 'next/navigation';
 import { getNote, getLesson } from '@/lib/db';
+import { getSavedAnswerLinks } from '@/lib/question-store';
 import type { LessonNote, Lesson } from '@/lib/types';
 import { relatedCards, conceptFromCard } from '@/lib/knowledge';
 import { formatDisplayDate, formatDisplayTime } from '@/lib/clock';
@@ -17,26 +18,35 @@ function Concept({ noteId }: { noteId: string }) {
   const fromBrief = /^\/lessons\/[^/]+\/brief(?:\?|$)/.test(parent);
   const [note, setNote] = useState<LessonNote | null>();
   const [lesson, setLesson] = useState<Lesson>();
+  const [linkedExcerpt, setLinkedExcerpt] = useState('');
   const [error, setError] = useState(false);
   const [revision, setRevision] = useState(0);
   const [cardChoice, setCardChoice] = useState<string>();
 
   useEffect(() => {
     let active = true;
-    setNote(undefined); setLesson(undefined); setError(false); setCardChoice(undefined);
+    setNote(undefined); setLesson(undefined); setLinkedExcerpt(''); setError(false); setCardChoice(undefined);
     async function load() {
       const source = await getNote(noteId);
-      const booking = source?.lessonId ? await getLesson(source.lessonId) : undefined;
+      const needsLinkedText = source?.kind === 'regular' && !source.originalText?.trim() &&
+        !source.acceptedTranscript?.trim() && !source.topicIds?.length &&
+        !source.practiceTopics?.trim() && !source.coachReminders?.trim() && !source.aiSuggestions?.length;
+      const [booking, links] = await Promise.all([
+        source?.lessonId ? getLesson(source.lessonId) : undefined,
+        needsLinkedText ? getSavedAnswerLinks(noteId) : [],
+      ]);
       if (active) {
         setNote(source ?? null);
         setLesson(booking);
+        setLinkedExcerpt(links.map(link => [link.wording, link.answer].filter(Boolean).join('\n')).join('\n\n'));
       }
     }
     void load().catch(() => { if (active) setError(true); });
     return () => { active = false; };
   }, [noteId, revision]);
 
-  const cards = useMemo(() => note ? relatedCards(note.originalText || note.acceptedTranscript || '', note.topicIds) : [], [note]);
+  const excerpt = linkedExcerpt || note?.originalText || note?.acceptedTranscript || '';
+  const cards = useMemo(() => note ? relatedCards(excerpt, note.topicIds) : [], [excerpt, note]);
   const cardIndex = Math.max(0, cards.findIndex(card => card.id === (cardChoice ?? params.get('cardId'))));
   const card = cards[cardIndex];
   const result = card && conceptFromCard(card);
@@ -51,10 +61,10 @@ function Concept({ noteId }: { noteId: string }) {
   return <main className="page-content">
     <Link href={parent} className="back-link">{fromBrief ? 'Back to Next Lesson Brief' : 'Back to Lesson Note'}</Link>
     <h1 className="page-title">Related Concept</h1>
-    {note && <section className={styles.excerpt}><h2 className="section-title">From your lesson note</h2>
+    {note && <section className={styles.excerpt}><h2 className="section-title">{linkedExcerpt ? 'From linked questions' : 'From your lesson note'}</h2>
       {lesson && <p className={styles.meta}>{formatDisplayDate(lesson.date)} · {formatDisplayTime(lesson.time)}</p>}
       {!lesson && note.date && <p className={styles.meta}>{formatDisplayDate(note.date)}</p>}
-      <p className={styles.prose}>{note.originalText || note.acceptedTranscript}</p>
+      <p className={styles.prose}>{excerpt}</p>
     </section>}
     {note === undefined && !error && <p role="status">Loading your lesson note…</p>}
     {note === null && <p role="alert">This lesson note is no longer available.</p>}
