@@ -68,6 +68,23 @@ async function runJournalLayoutCases(p) {
       'Narrow windows and touch tablets should use the full viewport at ' + width + 'px');
   }
   await p.call('Emulation.setTouchEmulationEnabled', { enabled: false });
+  for (const height of [520, 720, 1080]) {
+    await p.call('Emulation.setDeviceMetricsOverride', { width: 1280, height, deviceScaleFactor: 1, mobile: false });
+    const { bodyRatio, displayRatio, fits, layoutWidth, gutters } = await p.evaluate(() => {
+      const body = document.querySelector('.device-frame').getBoundingClientRect();
+      const status = document.querySelector('.device-status').getBoundingClientRect();
+      const screen = document.querySelector('.device-screen');
+      const content = screen.getBoundingClientRect();
+      const page = getComputedStyle(screen.querySelector('main.page-content'));
+      return { bodyRatio: body.height / body.width, displayRatio: (content.bottom - status.top) / content.width,
+        fits: body.top >= 0 && body.bottom <= innerHeight, layoutWidth: screen.clientWidth,
+        gutters: [page.paddingInlineStart, page.paddingInlineEnd] };
+    });
+    assert.ok(Math.abs(bodyRatio - 2.09) < .01 && Math.abs(displayRatio - 2.17) < .02,
+      'Handset and display proportions at height ' + height + ': ' + [bodyRatio, displayRatio]);
+    assert.ok(fits && layoutWidth >= 320, 'Complete phone and usable layout at height ' + height);
+    assert.deepEqual(gutters, ['16px', '16px'], 'App content gutters inside the desktop phone');
+  }
   for (const width of [320, 1100]) {
     await p.call('Emulation.setDeviceMetricsOverride', { width, height: 830, deviceScaleFactor: 1, mobile: width < 500 });
     if (width === 1100) {
