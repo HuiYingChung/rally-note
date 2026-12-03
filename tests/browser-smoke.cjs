@@ -297,6 +297,15 @@ async function pointAtQuestion(p, touch = false) {
   }
 }
 
+async function checkLinkedNoteLayout(p, wording) {
+  await p.wait(text => {
+    const labels = [...document.querySelectorAll('main h2, main a.pilot-concept')]
+      .filter(el => el.getClientRects().length).map(el => el.textContent.trim());
+    return labels.join('|') === 'My note|Reviewed summary|Linked questions|Find related concepts' &&
+      [...document.querySelectorAll('section[aria-labelledby="linked-questions"] h3')].some(el => el.textContent === text);
+  }, wording);
+}
+
 async function scenarios(p) {
   const source = '/notes/note-nov06-doubles';
   const seeded = 'How much space should I leave between my partner and me in defence?';
@@ -506,6 +515,46 @@ async function scenarios(p) {
   await p.shows('No notes or lessons for this date');
   console.log('PASS cancelled session stays in history and leaves its calendar date empty');
 
+  // The other scheduled lesson has no note until this question is tied to it.
+  await p.go('/questions');
+  await p.click('Tie to a lesson', personalExample);
+  const futureDayLabel = scheduled.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+  await p.wait(label => {
+    const day = [...document.querySelectorAll('form[aria-label="Tie to a lesson"] button[aria-label]')]
+      .find(button => button.getAttribute('aria-label').startsWith(label));
+    if (day) day.click();
+    return !!day;
+  }, futureDayLabel);
+  await p.shows('This will create a note for the selected lesson.');
+  await p.click('Save to note', personalExample);
+  const questionNote = await p.wait(wording => {
+    const row = [...document.querySelectorAll('article')].find(article => article.querySelector('h3')?.textContent === wording);
+    return row?.querySelector('a[href^="/notes/"]')?.getAttribute('href');
+  }, personalExample);
+  await p.go(questionNote);
+  await checkLinkedNoteLayout(p, personalExample);
+  await p.click('Find related concepts');
+  await p.wait(() => /split step/i.test(document.querySelector('section.card h2')?.textContent || ''));
+  await p.click('Back to Lesson Note');
+  await checkLinkedNoteLayout(p, personalExample);
+  await p.click('Edit note');
+  await p.wait(() => document.querySelector('#edit-note')?.value === '' && document.querySelector('#edit-topic')?.value === '');
+  const addedText = 'I recorded the timing drill after practice.';
+  await p.field('#edit-note', addedText);
+  await p.click('Save changes');
+  await p.shows(addedText);
+  await p.go('/questions');
+  await p.click('Answer', personalExample);
+  const savedAnswer = 'Land as the opponent strikes the shuttle.';
+  await p.field('form[aria-label="Answer question"] textarea', savedAnswer);
+  await p.click('Save', personalExample);
+  await p.shows('Answer saved.');
+  await p.go(questionNote);
+  await checkLinkedNoteLayout(p, personalExample);
+  assert.equal(await p.evaluate(() => document.querySelector('.pilot-personal .pilot-note-text').textContent), addedText);
+  await p.wait(text => document.querySelector('section[aria-labelledby="linked-questions"]').innerText.includes(text), savedAnswer);
+  console.log('PASS a question tied to a lesson without notes uses the standard note layout, finds a related card, and keeps an edited note and later answer together');
+
   const pastDate = '2020-01-15';
   const completedRecords = '/records?date=' + pastDate + '&status=completed';
   await p.go(completedRecords);
@@ -577,6 +626,11 @@ async function dateNotesAndAnswers(p) {
   await p.shows('Saved note');
   await p.shows(linkedText);
   const linkedPath = await p.evaluate(() => location.pathname);
+  const reviewedObservation = 'My recovery reached the center after the second shot.';
+  await p.click('Edit note');
+  await p.field('#edit-topic', reviewedObservation);
+  await p.click('Save changes');
+  await p.shows(reviewedObservation);
   await p.go(dayUrl);
   await p.shows('West Gym');
   await p.shows(linkedText);
@@ -698,7 +752,10 @@ async function dateNotesAndAnswers(p) {
     await p.click('Edit answer', wording);
     await checkEditor(wording, 'Answer', revisedDraft);
     await p.go(linkedPath);
-    await p.shows(reply);
+    await checkLinkedNoteLayout(p, wording);
+    assert.equal(await p.evaluate(() => document.querySelector('.pilot-personal .pilot-note-text').textContent), linkedText);
+    await p.wait(text => document.querySelector('.pilot-summary')?.innerText.includes(text), reviewedObservation);
+    await p.wait(text => document.querySelector('section[aria-labelledby="linked-questions"]').innerText.includes(text), reply);
     assert.equal(await p.evaluate(text => document.body.innerText.includes(text), revisedDraft), false);
     await p.go('/questions');
     await checkSavedTie(status, wording, reply);

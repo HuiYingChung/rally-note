@@ -831,7 +831,7 @@ function detectedTopicIds(text: string): string[] {
   // ── Category 1: Doubles positioning (12 cards) ─────────────────────────────
 
   // Doubles defence: side-by-side defensive formation
-  if (/\b(doubles defen[cs](e|ive)|defensive formation|side by side|defen[cs]e after (a |the |my )?lift|(?:move|recover|stand|stay|moving|standing) (?:back )?beside (?:my|your|our|a) partner|drifting to the same side|keep drifting|drift(ing)? (to|toward) (the )?same side|both going? (to|toward) (one|the same) side)\b/.test(w)) ids.push(D_DEF);
+  if (/\b(doubles defen[cs](e|ive)|defensive formation|side by side|between (?:my|your) partner and (?:me|you) (?:in defen[cs]e|when defending)|defen[cs]e after (a |the |my )?lift|(?:move|recover|stand|stay|moving|standing) (?:back )?beside (?:my|your|our|a) partner|drifting to the same side|keep drifting|drift(ing)? (to|toward) (the )?same side|both going? (to|toward) (one|the same) side)\b/.test(w)) ids.push(D_DEF);
   // Doubles attack / front-back formation
   if (/\b(doubles attack|front and back|front back|attacking formation|attack formation|front back formation|stand(ing)? (at the )?front (and|while) (partner|they) (stay|stands?) (at the )?rear|attacking (position|stance)|where (does|do) each player stand.*attack(ing)?|each player stand.*(attack|front|rear))\b/.test(w)) ids.push(D_ATK);
   // Doubles communication / calling the shuttle

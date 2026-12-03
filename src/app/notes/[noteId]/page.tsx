@@ -108,6 +108,7 @@ function NoteContent({ noteId }: { noteId: string }) {
   const date = archive?.sessionDate || lesson?.date || note.date || toLocalDate(new Date(note.createdAt));
   const time = archive?.sessionTime || lesson?.time;
   const personal = note.originalText || note.acceptedTranscript || '';
+  const hasSummary = Boolean(note.practiceTopics || note.coachReminders || note.aiSuggestions?.length);
   const title = cancelled ? 'Cancelled Lesson Note' : lesson ? 'Lesson Note' : 'Note';
   const lessonDate = <>{formatDisplayDate(date)}{time && <> · {formatDisplayTime(time)}</>}</>;
   const heading = <div className="item-with-delete">
@@ -159,17 +160,18 @@ function NoteContent({ noteId }: { noteId: string }) {
       <button ref={editButton} type="button" className={'btn-link ' + styles.editNote} onClick={() => edit(note)}>Edit note</button>
     </header>
 
-    {(personal || cancelled) && <section className="pilot-section pilot-personal">
+    <section className="pilot-section pilot-personal">
       <h2 className="section-title">{cancelled ? 'My notes' : 'My note'}
         <svg aria-hidden="true" width="54" height="28" viewBox="0 0 54 28" fill="none" stroke="currentColor">
           <path d="M1 1h52v26H1z M1 3.5h52m-52 21h52M4.5 1v26m45-26v26M19 1v26m16-26v26M27 0v28M1 14h18m16 0h18" />
         </svg>
       </h2>
-      <p className="pilot-note-text">{personal || 'No personal notes.'}</p>
-    </section>}
+      <p className="pilot-note-text">{personal.trim() ? personal : 'No personal notes.'}</p>
+    </section>
 
-    {!cancelled && (note.practiceTopics || note.coachReminders || !!note.aiSuggestions?.length) && <section className="pilot-section pilot-summary">
+    {!cancelled && <section className="pilot-section pilot-summary">
       <h2 className="section-title">Reviewed summary</h2>
+      {!hasSummary && <p>No summary yet.</p>}
       {note.practiceTopics && <div className="card pilot-card">
         <h3>Lesson observations</h3>
         <p className="pilot-note-text">{note.practiceTopics}</p>
@@ -182,10 +184,6 @@ function NoteContent({ noteId }: { noteId: string }) {
       </div>}
     </section>}
 
-    {!cancelled && (personal || note.topicIds?.length > 0) && <Link href={withReturn('/notes/' + encodeURIComponent(noteId) + '/concept', path)} className="btn-primary pilot-concept">
-      Find related concepts
-    </Link>}
-
     {!!answers.length && <section className="pilot-section" aria-labelledby="linked-questions">
       <h2 className="section-title" id="linked-questions">Linked questions</h2>
       {answers.map(link => <div className="card pilot-card" key={link.questionId}>
@@ -193,6 +191,9 @@ function NoteContent({ noteId }: { noteId: string }) {
         {link.answer && <p className="pilot-note-text">{link.answer}</p>}
       </div>)}
     </section>}
+    {!cancelled && <Link href={withReturn('/notes/' + encodeURIComponent(noteId) + '/concept', path)} className="btn-primary pilot-concept">
+      Find related concepts
+    </Link>}
     {error && <p role="alert" className="field-error">{error}</p>}
   </main>;
 }
