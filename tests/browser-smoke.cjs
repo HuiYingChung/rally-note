@@ -1536,7 +1536,9 @@ async function main() {
   const profile = await fs.mkdtemp(path.join(os.tmpdir(), 'rallynote-smoke-'));
   let browser, page;
   try {
-    browser = spawn(executable, ['--headless=new', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required',
+    // Give the headless desktop a mouse even on CI hosts without input hardware.
+    browser = spawn(executable, ['--headless=new', '--blink-settings=primaryPointerType=4,availablePointerTypes=4,primaryHoverType=2,availableHoverTypes=2',
+      '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required',
       '--disable-extensions', '--disable-background-networking', '--disable-sync',
       '--no-first-run', '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1', '--user-data-dir=' + profile, 'about:blank'],
       { windowsHide: true, stdio: 'ignore' });

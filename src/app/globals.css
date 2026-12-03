@@ -33,7 +33,7 @@ body {
 }
 
 .app-masthead { display: flex; align-items: center; padding-top: 1rem; min-height: calc(1rem + 44px); }
-body:has(.pilot-masthead):not(:has([data-navigation-pending])) > .app-masthead { display: none; }
+body:has(.pilot-masthead):not(:has([data-navigation-pending])) .app-masthead { display: none; }
 
 .pilot-wordmark {
   display: inline-flex;
@@ -166,6 +166,123 @@ button { font: inherit; border-radius: 50px; }
   overflow: auto;
 }
 .delete-dialog::backdrop { background: rgb(10 32 23 / 45%); }
+
+.device-frame, .device-screen { display: contents; }
+.device-status { display: none; }
+
+@media screen and (min-width: 900px) and (hover: hover) and (pointer: fine) {
+  :root { scrollbar-gutter: auto; }
+  body {
+    /* iPhone 18 Pro (150 / 71.9 mm) and Galaxy S26 Ultra (163.6 / 78.1 mm). */
+    --body-ratio: 2.09;
+    --preview-height: min(54rem, calc(100dvh - clamp(1rem, 6dvh, 3.5rem)));
+    --preview-width: calc(var(--preview-height) / var(--body-ratio));
+    /* Keep at least 320px of app layout, then scale the entire phone to fit. */
+    --min-body-width: 344px;
+    --device-width: max(var(--min-body-width), var(--preview-width));
+    --frame-scale: min(1, tan(atan2(var(--preview-width), var(--min-body-width))));
+    --bezel-fraction: .034;
+    --bezel: calc(var(--device-width) * var(--bezel-fraction));
+    --rail: calc(var(--device-width) * .008);
+    --rim-padding: calc(var(--bezel) - var(--rail));
+    --case-radius: calc(var(--device-width) * .10);
+    --screen-radius: calc(var(--case-radius) - var(--bezel));
+    --status-height: calc(var(--device-width) * .095);
+    --visible-bezel: calc(var(--preview-width) * var(--bezel-fraction));
+    display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    place-items: center;
+    height: 100dvh;
+    overflow: clip;
+    background: radial-gradient(ellipse at 50% 36%, #f7f9f5, #e7ece7);
+  }
+  .device-frame {
+    display: grid;
+    grid-template-rows: var(--status-height) minmax(0, 1fr);
+    position: relative;
+    /* This also anchors fixed navigation to the handset. */
+    transform: scale(var(--frame-scale));
+    width: var(--device-width);
+    aspect-ratio: 1 / var(--body-ratio);
+    min-height: 0;
+    border: var(--rail) solid transparent;
+    padding: var(--rim-padding);
+    border-radius: var(--case-radius);
+    background: linear-gradient(120deg, #181a1b, #0a0b0d 45%, #141516) padding-box,
+      linear-gradient(108deg, #62696d, #d5d8d7 8%, #71797b 24%, #b2b6b5 48%, #5d6467 75%, #bac0bf 96%, #666d70) border-box;
+    box-shadow: inset 0 0 0 1px #333638, 0 0 0 .7px #4a5050,
+      0 2px 4px rgb(18 25 21 / 18%), 0 20px 42px -17px rgb(16 32 23 / 36%);
+  }
+  .device-frame::before, .device-frame::after {
+    content: '';
+    position: absolute;
+    pointer-events: none;
+    inset-inline-start: calc(100% + var(--rail) - .5px);
+    width: calc(var(--device-width) * .006);
+    border-radius: 0 2px 2px 0;
+    background: linear-gradient(90deg, #4c5355, #aeb3b3 63%, #666d6f);
+    box-shadow: 0 .5px 1px rgb(10 14 12 / 26%);
+  }
+  .device-frame::before { top: 23%; height: 10%; }
+  .device-frame::after { top: 36.5%; height: 6%; }
+  .device-status {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 calc(var(--device-width) * .064);
+    border-radius: var(--screen-radius) var(--screen-radius) 0 0;
+    background: var(--paper);
+    color: #202623;
+    font-size: .8125rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+  }
+  .device-status::before {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: calc(var(--device-width) * .026);
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: radial-gradient(circle at 50% 44%, #4a5868 0 10%, #1c2634 18% 29%, #090b0d 45% 66%, #303337 74%);
+  }
+  .device-indicators { display: flex; align-items: center; gap: .35rem; }
+  .device-screen {
+    --gutter: 1rem;
+    display: block;
+    height: 100%;
+    overflow: auto;
+    overscroll-behavior: contain;
+    border-radius: 0 0 var(--screen-radius) var(--screen-radius);
+    background: var(--paper);
+    scrollbar-width: none;
+  }
+  .device-screen:has(.tab-bar) { scroll-padding-bottom: var(--tab-height); }
+  .device-screen .pilot-screen { min-height: 100%; }
+  .device-screen .tab-bar {
+    inset: auto var(--rim-padding) var(--rim-padding);
+    border-radius: 0 0 var(--screen-radius) var(--screen-radius);
+    padding-inline: .5rem;
+  }
+  .device-screen [data-navigation-pending] {
+    inset: calc(var(--rim-padding) + var(--status-height) + 5.75rem) var(--rim-padding) auto;
+  }
+  .device-screen .delete-dialog {
+    /* Native modal dialogs render outside the transformed frame. */
+    max-width: calc(var(--device-width) - 2 * var(--bezel) - 1rem);
+    max-height: calc(var(--device-width) * var(--body-ratio) - 2 * var(--bezel) - 2 * var(--status-height));
+    transform: scale(var(--frame-scale));
+  }
+  .device-screen .delete-dialog::backdrop {
+    clip-path: inset(calc((100dvh - var(--preview-height)) / 2 + var(--visible-bezel))
+      calc((100vw - var(--preview-width)) / 2 + var(--visible-bezel))
+      round calc(var(--screen-radius) * var(--frame-scale)));
+  }
+}
 .delete-dialog h2 { margin: 0 0 .5rem; }
 .delete-dialog p { white-space: pre-line; }
 .delete-dialog .action-stack { margin-top: 1.25rem; }

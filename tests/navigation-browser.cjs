@@ -50,6 +50,38 @@ function holdRoute(pathname) {
   };
 }
 
+async function checkFrameScrollHistory(p) {
+  await p.call('Emulation.setDeviceMetricsOverride', { width: 1100, height: 520, deviceScaleFactor: 1, mobile: false });
+  try {
+    await p.go('/settings');
+    await p.shows('Favorite coaches');
+    async function scrollDown() {
+      const offset = await p.evaluate(() => {
+        const screen = document.querySelector('.device-screen');
+        screen.scrollTop = screen.scrollHeight;
+        return screen.scrollTop;
+      });
+      assert.ok(offset > 0, 'Desktop history test needs an overflowing page');
+      return offset;
+    }
+    const waitPosition = offset => p.wait(top => Math.abs(document.querySelector('.device-screen').scrollTop - top) <= 1, offset);
+    const settingsOffset = await scrollDown();
+    await p.click('Notes');
+    await p.shows('Doubles defence. I kept drifting');
+    await waitPosition(0);
+    const notesOffset = await scrollDown();
+    await p.evaluate(() => history.back());
+    await p.shows('Favorite coaches');
+    await waitPosition(settingsOffset);
+    await p.evaluate(() => history.forward());
+    await p.shows('Doubles defence. I kept drifting');
+    await waitPosition(notesOffset);
+  } finally {
+    await p.call('Emulation.clearDeviceMetricsOverride');
+  }
+  console.log('PASS desktop frame opens a new tab at the top and restores both history entries');
+}
+
 async function runNavigationCases(p) {
   let count = 0;
   let loadingStates = 0;
@@ -107,7 +139,11 @@ async function runNavigationCases(p) {
     try {
       await p.go(from);
       await p.wait(() => !!document.querySelector('main .note-row, main article'));
-      await p.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      await p.evaluate(() => {
+        const screen = document.querySelector('.device-screen');
+        const scroller = screen?.clientHeight ? screen : document.scrollingElement;
+        scroller.scrollTop = scroller.scrollHeight;
+      });
       await check(follow('nav[aria-label="Main navigation"] a[href="' + to + '"]'), title, { slow: true });
     } finally {
       await p.call('Page.removeScriptToEvaluateOnNewDocument', { identifier });
@@ -165,6 +201,7 @@ async function runNavigationCases(p) {
   await check(click('Back to Learning Topic'), 'Learning Topic', { data: 'Short serve' });
   console.log('PASS ' + count + ' sampled navigations across calendar, settings, lessons, notes, topics and questions; ' +
     loadingStates + ' intermediate loading-only states and zero blank states');
+  await checkFrameScrollHistory(p);
   await checkJournalInteractions(p);
 }
 
