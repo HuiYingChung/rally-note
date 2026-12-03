@@ -254,6 +254,26 @@ async function checkSavedQuestion(p, wording, sourceNoteId) {
   assert.deepEqual(records, [[sourceNoteId || null, null]], 'question retains its source and has no lesson assignment');
 }
 
+async function saveQuestionAt(p, instant) {
+  // Pin only the instant of submission, so later edits run on the normal clock.
+  await p.evaluate(iso => {
+    const now = Date.now;
+    Date.now = () => Date.parse(iso);
+    try { document.querySelector('#coach-wording').form.requestSubmit(); }
+    finally { Date.now = now; }
+  }, instant);
+}
+
+async function checkAskedDate(p, wording, day, label) {
+  await p.wait((text, iso, display) => {
+    const heading = [...document.querySelectorAll('article h3')].find(el => el.textContent === text);
+    const line = heading?.nextElementSibling;
+    const time = line?.querySelector('time');
+    return time?.getClientRects().length && time.dateTime === iso && time.innerText === display &&
+      line.innerText.trim() === 'Asked ' + display;
+  }, wording, day, label);
+}
+
 async function readQuestionExample(p) {
   return p.wait(() => {
     const field = document.querySelector('#coach-wording');
@@ -433,8 +453,9 @@ async function scenarios(p) {
   await checkQuestionFocus(p);
   await p.call('Input.insertText', { text: wording });
   await checkQuestionFocus(p, wording);
-  await p.click('Save question');
+  await saveQuestionAt(p, '2024-01-01T05:30:00Z');
   await checkSavedQuestion(p, wording, 'note-nov06-doubles');
+  await checkAskedDate(p, wording, '2023-12-31', 'Sun, Dec 31, 2023');
   const waitForSwitch = (status, click = false) => p.wait((text, expected, activate) => {
     const group = document.querySelector('section[aria-labelledby="group-' + expected + '"]');
     const row = [...(group?.querySelectorAll('article') || [])].find(article => article.querySelector('h3')?.textContent === text);
@@ -456,6 +477,7 @@ async function scenarios(p) {
   await p.go('/questions');
   await p.click('Undo');
   await waitForSwitch('resolved');
+  await checkAskedDate(p, wording, '2023-12-31', 'Sun, Dec 31, 2023');
   await p.wait(w => [...document.querySelectorAll('article')].filter(row => row.innerText.includes(w)).length === 1, wording);
   console.log('PASS contextual question saves directly to My Questions with its source and no assigned lesson despite upcoming sessions');
 
@@ -485,8 +507,9 @@ async function scenarios(p) {
   await pointAtQuestion(p);
   await checkQuestionFocus(p);
   await p.call('Input.insertText', { text: personalExample });
-  await p.click('Save question');
+  await saveQuestionAt(p, '2024-07-01T04:30:00Z');
   await checkSavedQuestion(p, personalExample);
+  await checkAskedDate(p, personalExample, '2024-06-30', 'Sun, Jun 30, 2024');
   console.log('PASS standalone question hides its hint on tap and click, preserves typed drafts on refocus, and saves manually typed wording even if it matches the example');
 
   // This sample lesson already has an assigned question, so cancellation produces an archive.
@@ -549,11 +572,18 @@ async function scenarios(p) {
   await p.field('form[aria-label="Answer question"] textarea', savedAnswer);
   await p.click('Save', personalExample);
   await p.shows('Answer saved.');
+  await checkAskedDate(p, personalExample, '2024-06-30', 'Sun, Jun 30, 2024');
+  const groupTitles = status => p.evaluate(group => [...document.querySelectorAll(
+    'section[aria-labelledby="group-' + group + '"] article h3')].map(heading => heading.textContent), status);
+  assert.deepEqual(await groupTitles('open'), [seeded, personalExample], 'answering an older question keeps it below newer open questions');
+  assert.deepEqual(await groupTitles('resolved'), ['How low should my short serve cross the net?', wording],
+    'resolving and restoring an older question keeps it below newer resolved questions');
   await p.go(questionNote);
   await checkLinkedNoteLayout(p, personalExample);
   assert.equal(await p.evaluate(() => document.querySelector('.pilot-personal .pilot-note-text').textContent), addedText);
   await p.wait(text => document.querySelector('section[aria-labelledby="linked-questions"]').innerText.includes(text), savedAnswer);
   console.log('PASS a question tied to a lesson without notes uses the standard note layout, finds a related card, and keeps an edited note and later answer together');
+  console.log('PASS open and resolved questions show the original Chicago dates and stay newest first after linking, answering and changing status');
 
   const pastDate = '2020-01-15';
   const completedRecords = '/records?date=' + pastDate + '&status=completed';

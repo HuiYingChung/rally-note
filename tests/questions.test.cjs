@@ -19,6 +19,20 @@ function setup(t) {
   return db;
 }
 
+test('questions keep their Chicago creation date and newest-first order after later updates', async t => {
+  setup(t);
+  const older = Date.parse('2026-11-19T05:58:00Z');
+  const newer = older + 60000;
+  await saveCoachQuestion({ id: 'z-personal', wording: 'Where should I stand?' }, newer);
+  await saveCoachQuestion({ id: 'a-from-note', wording: 'How should I land?', sourceNoteId: 'origin' }, older);
+  await saveQuestionAnswer('a-from-note', 'Stay balanced.', undefined, Date.parse('2026-11-21T15:00:00Z'));
+
+  const rows = await listQuestionsForNote();
+  assert.deepEqual(rows.map(q => [q.id, q.askedDate]), [
+    ['z-personal', '2026-11-18'], ['a-from-note', '2026-11-18'],
+  ]);
+});
+
 test('saving contextual questions is atomic, retry-safe and scoped to the exact source and target', async t => {
   const db = setup(t);
   const [first, retry] = await Promise.all([saveCoachQuestion(draft, at), saveCoachQuestion(draft, at)]);

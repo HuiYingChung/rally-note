@@ -1,5 +1,5 @@
 import { getDB } from './db';
-import { lessonStartMs, nowMs } from './clock';
+import { lessonStartMs, nowMs, toLocalDate } from './clock';
 import { noteDate } from './noteViews';
 import type { CoachQuestion, Lesson, LessonNote, NoteQuestionLink, QuestionStatus } from './types';
 
@@ -103,8 +103,8 @@ export async function listQuestionsForNote(sourceNoteId?: string) {
     ties.set(link.questionId, existing);
   }
   return questions.filter(q => q.listVisible && (!sourceNoteId || scopedIds.has(q.id) || q.sourceNoteId === sourceNoteId))
-    .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
-    .map(q => ({ ...q, sourceLesson: byLesson.get(byNote.get(q.sourceNoteId || '')?.lessonId || ''), ties: ties.get(q.id) || [] }));
+    .sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id))
+    .map(q => ({ ...q, askedDate: toLocalDate(new Date(q.createdAt)), ties: ties.get(q.id) || [] }));
 }
 
 export async function getSavedAnswerLinks(noteId?: string) {
