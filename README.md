@@ -146,6 +146,6 @@ sequenceDiagram
 
 ## How I worked with AI
 
-**IBM Bob** built the first journal screens and local storage, developed teaching-card search and tests, and drafted the mobile styles. Bob also implemented the IBM service integrations, the guided tutor conversation and the editable draft flow. [Build briefs](prompts/) · [Handoff records](docs/bob-runs/)
+**IBM Bob** built the first journal screens and local storage, developed teaching-card search and tests, and drafted the mobile styles. Bob also implemented the IBM service integrations, the guided tutor conversation and the editable draft flow. [Build briefs](docs/prompts/) · [Handoff records](docs/bob-runs/)
 
 **My role.** I defined the learning goals, designed the flows, wrote the build briefs and decided which revisions to make after usability testing. I used Codex to review Bob’s handoffs, implement refinements and verify the workflows in the browser. [Verification guide](AGENTS.md#verification-record-for-every-bob-handoff)
