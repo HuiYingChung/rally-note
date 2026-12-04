@@ -6,7 +6,7 @@
 
 | Stage | Work observed |
 | --- | --- |
-| IBM Bob handoff | The working tree contained a Phase 4A draft in `src/app/globals.css` with court green, white, heading sizes, pill buttons and square cards. Its selectors applied across the app. The two requested screenshot files were still outstanding when Codex took over. [Phase 4A brief](../../prompts/RallyNote-Phase4A-Mobile-Visual-Design-Pilot-Bob-Prompt.md) |
+| IBM Bob handoff | The working tree contained a Phase 4A draft in `src/app/globals.css` with court green, white, heading sizes, pill buttons and square cards. Its selectors applied across the app. The two requested screenshot files were still outstanding when Codex took over. [Phase 4A brief](../prompts/RallyNote-Phase4A-Mobile-Visual-Design-Pilot-Bob-Prompt.md) |
 | Codex completion | Codex scoped the draft to the capture and detail screens, added the shared italic wordmark and SVG icons, grouped the recording limit with its control, and made manual save and related concepts the primary actions. The November 6 seed has an empty reminder field, displayed as “No reminders saved.” |
 | Owner review | At the owner's request, Codex removed the decorative arrows next to “Find related concepts” and “Back to Lesson Notes,” centered the primary action label, and refreshed the detail screenshot. |
 
@@ -18,8 +18,8 @@ At handoff closeout, Codex ran the project recorder against the local Git checko
 
 Visible text measured at least 15px on both screens, including the expanded calendar, recording limit, dates and bottom navigation. Both pages reflowed at 200% root text size. Browser checks covered manual save, edits surviving reload, related-concept navigation and both return links. The fixture preview made zero IBM calls.
 
-- [Add lesson note](../visual/phase-4a/add-lesson-note.png)
-- [Lesson note detail after owner review](../visual/phase-4a/lesson-note-detail.png)
+- [Add lesson note](https://github.com/HuiYingChung/rally-note/blob/1761fe4fea77053a0baa5a019db4fa6344e206ab/docs/visual/phase-4a/add-lesson-note.png)
+- [Lesson note detail after owner review](https://github.com/HuiYingChung/rally-note/blob/1761fe4fea77053a0baa5a019db4fa6344e206ab/docs/visual/phase-4a/lesson-note-detail.png)
 
 Codex prepared this retrospective from the local handoff, the running app and the owner's review. Bob's individual edit history and session duration are unavailable.
 
